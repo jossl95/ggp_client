@@ -21,16 +21,14 @@ def norm(x):  # what JSON makes of it: tuples are lists, int keys are text
 
 def test_parse_matches_the_fixtures():
     want = load("expected/parse.json")
-    html = lambda n: (FIX / "portal" / f"{n}.html").read_text(encoding="utf-8")
     got_slugs = {}
     for s in want["slugs"]:
         p = parse.parse_slug(s)
         rel_dir, stem = parse.naming(p, s, p["version"])
         got_slugs[s] = dict(p, rel_dir=rel_dir, stem=stem)
     assert norm(got_slugs) == want["slugs"]
-    assert parse.parse_catalog(html("catalog")) == want["catalog"]
-    assert norm({s: parse.parse_dataset(html(s), s) for s in want["datasets"]}) == want["datasets"]
-    assert norm(parse.parse_access(html("form"))) == want["access"]
+    found, skipped = parse.parse_files(load("api/files.json"))
+    assert norm(dict(datasets=found, skipped=skipped)) == want["files"]
 
 
 def test_labels_match_the_fixtures(tmp_path):

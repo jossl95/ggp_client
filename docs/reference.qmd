@@ -6,9 +6,9 @@ title: "Reference"
 
 | command | does |
 |---|---|
-| `ggp-client sync` | index the portal into `data/catalogue.sqlite` (`--dump DIR` keeps the raw pages) |
+| `ggp-client sync` | index the API's catalogue into `data/catalogue.sqlite` (`--dump DIR` keeps its answer) |
 | `ggp-client list` | show the selected datasets and whether they are downloaded |
-| `ggp-client download` | download and unpack (`--ext`, `--metadata`, `--force`, `--concurrency`, `--access-url`) |
+| `ggp-client download` | download, verify and unpack (`--ext`, `--metadata`, `--force`, `--concurrency`); needs `GGP_API_KEY` |
 | `ggp-client preprocess` | data files to parquet + meta.json (`--force`, `--concurrency`) |
 | `ggp-client consolidate` | one dataset per round and wave (`--force`) |
 | `ggp-client convert X.SPS` | convert one FFS dataset to sav, dta or csv (`--ext`, `--force`) |
@@ -21,18 +21,18 @@ goes before the command: `ggp-client --data-dir elsewhere list`. `ggp-client <co
 ### `ggpClient`
 
 ```python
-ggpClient(data_dir="data", access_url=None, concurrency=8, project=None, round=None, wave=None,
+ggpClient(data_dir="data", api_key=None, concurrency=8, project=None, round=None, wave=None,
           country=None, ids=None, all_versions=False, force=False)
 ```
 
+`api_key` defaults to the `GGP_API_KEY` environment variable.
 Use it as `async with ggpClient(...) as p:`. It opens the catalogue as `p.con` and keeps the rows the filters
 select in `p.rows`. Its methods are async and return `(done, skipped, failed)` unless noted:
 
 | method | does |
 |---|---|
-| `await p.sync()` | index the portal; returns `(found, failed)` |
-| `await p.login()` | saved session, else the access link |
-| `await p.download(rows=None, ext=None, metadata=False)` | download `p.rows` (or `rows`) |
+| `await p.sync()` | index the API's catalogue; returns `(found, skipped)` |
+| `await p.download(rows=None, ext=None, metadata=False)` | download `p.rows` (or `rows`), each checked against its SHA-256 |
 | `await p.preprocess(rows=None)` | to parquet + meta.json, in worker processes |
 | `await p.consolidate(rows=None)` | stack per round and wave, with harmonized labels |
 
@@ -53,8 +53,7 @@ code describe every function in detail.
 
 ```
 data/
-├── catalogue.sqlite        datasets and files; ids never change
-├── .session.json           your login session (mode 600)
+├── catalogue.sqlite        datasets and files, with each file's download link and sha256; ids never change
 ├── ggp_client.log          every sync, download and step, with time stamps
 └── download/
     ├── raw/                downloads: <series>/<wave>/<cc>/<stem>.dta, documents in <cc>/<stem>/

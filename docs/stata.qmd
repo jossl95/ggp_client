@@ -27,18 +27,19 @@ Install ggp-client into that same Python, from a terminal (not from Stata):
 
 Back in Stata, `python which ggp_client` says whether Stata's Python finds it.
 
-## Log in, once
+## Your API key
 
-Downloading needs the access link the portal emails you. Outside Stata, ggp-client asks for it with a hidden prompt;
-Stata has no terminal for that prompt, so give the link as a global macro. Type it in the Command window, not in the
-do-file: the link works like a password.
+Downloading needs your personal API key, created on the portal under your account
+([API keys](https://www.ggp-i.org/form/account/api-keys/)). The best place for it is the environment variable
+`GGP_API_KEY`, set before Stata starts (in `~/.zshrc` or `~/.bashrc` on macOS and Linux, or with `setx GGP_API_KEY
+"..."` on Windows): Stata's Python reads it from there. If you cannot set it, give it as a global macro instead. Type
+it in the Command window, not in the do-file: the key works like a password.
 
 ```stata
-global GGP_ACCESS_URL "https://www.ggp-i.org/..."   // the whole link from the email
+global GGP_API_KEY "..."   // your personal API key
 ```
 
-The first download saves the session in `data/.session.json`, so later runs need no link while that session works
-(when it stops working, request a fresh link and set the global again). `macro drop GGP_ACCESS_URL` removes it from Stata's memory.
+`macro drop GGP_API_KEY` removes it from Stata's memory.
 
 ## The do-file
 
@@ -51,9 +52,9 @@ import asyncio
 from sfi import Macro
 from ggp_client import consolidate, ggpClient, processing
 async def ggs_ii():
-    link = Macro.getGlobal("GGP_ACCESS_URL") or None
-    async with ggpClient(project="ggs", round=2, access_url=link) as p:
-        await p.sync()                                               # index the portal
+    key = Macro.getGlobal("GGP_API_KEY") or None                     # else the environment variable
+    async with ggpClient(project="ggs", round=2, api_key=key) as p:
+        await p.sync()                                               # index the catalogue
         await p.download(ext="dta")                                  # every GGS-II country, Stata files only
         processing.preprocess(p.rows, p.downloads, p.processed, p.force)  # each file to parquet + meta.json
         await p.consolidate()                                        # one dataset per wave

@@ -1,137 +1,107 @@
 {
- "access": {
-  "hh-harmonized-histories": {
-   "colectica_url": null,
-   "collected_from": null,
-   "collected_to": null,
-   "country_name": null,
-   "files": [
-    {
-     "download_id": 1,
-     "label": "Part 1",
-     "size_mb": null,
-     "url": "https://www.ggp-i.org/form/download/1/"
-    },
-    {
-     "download_id": 84,
-     "label": "Part 2",
-     "size_mb": null,
-     "url": "https://www.ggp-i.org/form/download/84/"
-    }
-   ],
-   "other_versions": [],
-   "page_url": "https://www.ggp-i.org/form/",
-   "title": "Harmonized Histories",
-   "version": null
+ "files": {
+  "datasets": {
+   "ffs-us-thefamilyandfertilitysurvey": {
+    "colectica_url": null,
+    "collected_from": null,
+    "collected_to": null,
+    "country_name": null,
+    "files": [
+     {
+      "download_id": 7,
+      "label": "ffs-us-thefamilyandfertilitysurvey-ffs-usa.zip",
+      "sha256": "7312aebe5df70dfad67f09211c6ec7bb942473719957c20173c5f50bd2e45901",
+      "size_mb": null,
+      "url": "https://www.ggp-i.org/api/v1/files/7/download?sha256=7312aebe5df70dfad67f09211c6ec7bb942473719957c20173c5f50bd2e45901"
+     }
+    ],
+    "page_url": "https://www.ggp-i.org/api/v1/datasets/ffs-us-thefamilyandfertilitysurvey/latest",
+    "title": null,
+    "version": null
+   },
+   "ggs2-at-wave1": {
+    "colectica_url": null,
+    "collected_from": null,
+    "collected_to": null,
+    "country_name": null,
+    "files": [
+     {
+      "download_id": 95,
+      "label": "ggs2-at-wave1-v1-1.zip",
+      "sha256": "0467897476d25341ac47767994ee3c72921b618ee56f3900f6dd8071762556c6",
+      "size_mb": null,
+      "url": "https://www.ggp-i.org/api/v1/files/95/download?sha256=0467897476d25341ac47767994ee3c72921b618ee56f3900f6dd8071762556c6"
+     }
+    ],
+    "page_url": "https://www.ggp-i.org/api/v1/datasets/ggs2-at-wave1/latest",
+    "title": null,
+    "version": "1.1"
+   },
+   "ggs2-at-wave1-v1-0": {
+    "colectica_url": null,
+    "collected_from": null,
+    "collected_to": null,
+    "country_name": null,
+    "files": [
+     {
+      "download_id": 41,
+      "label": "ggs2-at-wave1-v1-0.zip",
+      "sha256": "909ab51840fd7c31bcb627eb47e7879014be390e2f29b7973ffaf98d9f68267e",
+      "size_mb": null,
+      "url": "https://www.ggp-i.org/api/v1/files/41/download?sha256=909ab51840fd7c31bcb627eb47e7879014be390e2f29b7973ffaf98d9f68267e"
+     }
+    ],
+    "page_url": "https://www.ggp-i.org/api/v1/datasets/ggs2-at-wave1/v1.0",
+    "title": null,
+    "version": "1.0"
+   },
+   "ggs2-nl-wave1": {
+    "colectica_url": null,
+    "collected_from": null,
+    "collected_to": null,
+    "country_name": null,
+    "files": [
+     {
+      "download_id": 96,
+      "label": "ggs2-nl-wave1-v2-0.zip",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "size_mb": null,
+      "url": "https://www.ggp-i.org/api/v1/files/96/download?sha256=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+     }
+    ],
+    "page_url": "https://www.ggp-i.org/api/v1/datasets/ggs2-nl-wave1/latest",
+    "title": null,
+    "version": "2.0"
+   },
+   "teaching-xt-starter": {
+    "colectica_url": null,
+    "collected_from": null,
+    "collected_to": null,
+    "country_name": null,
+    "files": [
+     {
+      "download_id": 117,
+      "label": "part1.zip",
+      "sha256": "9034e396369b6d4bea8f145294e83acc8fefc112bce25520372aa2fb9509da72",
+      "size_mb": null,
+      "url": "https://www.ggp-i.org/api/v1/files/117/download?sha256=9034e396369b6d4bea8f145294e83acc8fefc112bce25520372aa2fb9509da72"
+     },
+     {
+      "download_id": 150,
+      "label": "part2.zip",
+      "sha256": "283d3f4bccae034eac36e147a315c531e52eaf95aecb25a1e2d0bc96c07def1c",
+      "size_mb": null,
+      "url": "https://www.ggp-i.org/api/v1/files/150/download?sha256=283d3f4bccae034eac36e147a315c531e52eaf95aecb25a1e2d0bc96c07def1c"
+     }
+    ],
+    "page_url": "https://www.ggp-i.org/api/v1/datasets/teaching-xt-starter/latest",
+    "title": null,
+    "version": "1.0"
+   }
   },
-  "other-nkps": {
-   "colectica_url": null,
-   "collected_from": null,
-   "collected_to": null,
-   "country_name": null,
-   "files": [
-    {
-     "download_id": 61,
-     "label": "NKPS",
-     "size_mb": null,
-     "url": "https://www.ggp-i.org/form/download/61/"
-    }
-   ],
-   "other_versions": [],
-   "page_url": "https://www.ggp-i.org/form/",
-   "title": "NKPS",
-   "version": null
-  }
- },
- "catalog": [
-  "ggs2-at-wave1",
-  "ggs2-nl-wave1",
-  "upcoming-ggs2-fr-wave1",
-  "ffs-us-thefamilyandfertilitysurvey"
- ],
- "datasets": {
-  "ffs-us-thefamilyandfertilitysurvey": {
-   "colectica_url": null,
-   "collected_from": null,
-   "collected_to": null,
-   "country_name": "USA",
-   "files": [
-    {
-     "download_id": 7,
-     "label": "USA FFS",
-     "size_mb": 0.78,
-     "url": "https://www.ggp-i.org/form/download/7/"
-    }
-   ],
-   "other_versions": [],
-   "title": "USA – The Family and Fertility Survey",
-   "version": "1.0"
-  },
-  "ggs2-at-wave1": {
-   "colectica_url": "https://ggp.colectica.org/item/int.ggp/c7fc",
-   "collected_from": "2022-10-31",
-   "collected_to": "2023-03-12",
-   "country_name": "Austria",
-   "files": [
-    {
-     "download_id": 95,
-     "label": "Austria - Wave 1 (version 1.1) v1.1",
-     "size_mb": 15.3,
-     "url": "https://www.ggp-i.org/form/download/95/"
-    }
-   ],
-   "other_versions": [
-    "ggs2-at-wave1-v1-0",
-    "ggs2-at-wave1-v1-1"
-   ],
-   "title": "Austria – Wave 1 v1.1",
-   "version": "1.1"
-  },
-  "ggs2-at-wave1-v1-0": {
-   "colectica_url": null,
-   "collected_from": null,
-   "collected_to": null,
-   "country_name": "Austria",
-   "files": [
-    {
-     "download_id": 41,
-     "label": "Austria - Wave 1 (version 1.0) v1.0",
-     "size_mb": 14.9,
-     "url": "https://www.ggp-i.org/form/download/41/"
-    }
-   ],
-   "other_versions": [
-    "ggs2-at-wave1"
-   ],
-   "title": "Austria – Wave 1 v1.0",
-   "version": "1.0"
-  },
-  "ggs2-nl-wave1": {
-   "colectica_url": null,
-   "collected_from": null,
-   "collected_to": null,
-   "country_name": "Netherlands",
-   "files": [
-    {
-     "download_id": 96,
-     "label": "Netherlands - Wave 1",
-     "size_mb": 1228.8,
-     "url": "https://www.ggp-i.org/form/download/96/"
-    }
-   ],
-   "other_versions": [],
-   "title": "Netherlands – Wave 1 v2.0",
-   "version": "2.0"
-  },
-  "upcoming-ggs2-fr-wave1": {
-   "colectica_url": null,
-   "collected_from": null,
-   "collected_to": null,
-   "country_name": "France",
-   "files": [],
-   "other_versions": [],
-   "title": "France – Wave 1",
-   "version": null
+  "skipped": {
+   "../evil 1.0 (file 98)": "dataset id or version is not a safe folder name",
+   "ggs2-fr-wave1 1.0 (file 99)": "no checksum-pinned download link yet (awaiting verification)"
   }
  },
  "slugs": {
@@ -171,6 +141,18 @@
    "version": "1.0",
    "wave": "w1"
   },
+  "ggs2-cz-wave2pilot-v1-0-1": {
+   "country": "CZ",
+   "key": "ggs2",
+   "project": "GGS",
+   "rel_dir": "ggs-ii/w2/pilot/cz",
+   "round": 2,
+   "series": "GGS-II",
+   "stem": "ggs2_w2pilot_cz_v1.0.1",
+   "upcoming": false,
+   "version": "1.0.1",
+   "wave": "w2pilot"
+  },
   "ggs2-se-wave1register": {
    "country": "SE",
    "key": "ggs2",
@@ -206,6 +188,18 @@
    "upcoming": false,
    "version": null,
    "wave": "nkps"
+  },
+  "teaching-xt-starter": {
+   "country": "XT",
+   "key": "teaching",
+   "project": "TEACHING",
+   "rel_dir": "teaching/starter/xt",
+   "round": null,
+   "series": "TEACHING",
+   "stem": "teaching_starter_xt",
+   "upcoming": false,
+   "version": null,
+   "wave": "starter"
   },
   "upcoming-ggs2-fr-wave1": {
    "country": "FR",

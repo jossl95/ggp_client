@@ -1,16 +1,17 @@
 ---
 title: "ggp-client"
-subtitle: "Download, label and consolidate data from the GGP data portal"
+subtitle: "Download, label and consolidate data from the GGP data API"
 toc: false
 ---
 
 **ggp-client** is a Python package and command line tool for the
-[GGP data portal](https://www.ggp-i.org) of the Generations and Gender Programme. It turns the portal's
+[GGP data API](https://www.ggp-i.org/api/v1/docs) of the Generations and Gender Programme. It turns the portal's
 country-by-country downloads into analysis-ready data:
 
-1. **Index** every dataset on the portal into a local catalogue: GGS rounds 1 and 2, the Family and Fertility
-   Surveys (FFS), the Harmonized Histories and the Additional Datasets (the last two are only visible after login).
-2. **Download** the files you select, by project, round, wave and country, and unpack zip and 7z archives.
+1. **Index** every dataset of the API's catalogue into a local catalogue: GGS rounds 1 and 2, the Family and
+   Fertility Surveys (FFS) and the teaching datasets, every release with its checksum.
+2. **Download** the files you select, by project, round, wave and country, with your personal API key; check each
+   against its SHA-256, and unpack zip and 7z archives.
 3. **Preprocess** each data file (`.dta`, `.sav`, `.csv`, or FFS fixed-width `.dat` with its SPSS syntax) to
    parquet, with its variable and value labels in a `meta.json` file.
 4. **Consolidate** the countries of each round and wave into one dataset, with one harmonized set of labels,

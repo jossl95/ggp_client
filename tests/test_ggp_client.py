@@ -1,6 +1,7 @@
-"""Offline checks. The HTML below is synthetic, modelled on the text of the live catalogue and
-dataset pages (not raw markup from the site), served through httpx.MockTransport."""
+"""Offline checks. The API answers below are synthetic, shaped like the live /api/v1 (its OpenAPI schema),
+served through httpx.MockTransport."""
 import asyncio
+import hashlib
 import io
 import logging
 import os
@@ -13,65 +14,9 @@ import polars as pl
 import pytest
 
 from ggp_client import client, consolidate, db, extract, labels, parse, processing, read
-from ggp_client.client import LoginError, ggpClient
+from ggp_client.client import ApiKeyError, ggpClient
 
-CATALOG = """<h2>GGS-II</h2>
-<a href="https://www.ggp-i.org/dataset/ggs2-at-wave1/">Wave 1</a>
-<a href="/dataset/ggs2-at-wave1/">View</a>
-<a href="/dataset/ggs2-nl-wave1/">Explore Dataset</a>
-<a href="/dataset/upcoming-ggs2-fr-wave1/">Wave 1</a>
-<h2>FFS</h2><a href="/dataset/ffs-us-thefamilyandfertilitysurvey/">x</a>
-<a href="/dataset/page/4/">older</a><a href="/dataset/">archive</a>
-<a href="https://evil.example/dataset/ggs2-xx-wave1/">offsite</a>"""
-
-AT = """<h1>Austria – Wave 1 v1.1</h1>
-<a href="/form/">Login</a>
-<a href="https://ggp.colectica.org/item/int.ggp/c7fc">Explore Dataset on Colectica</a>
-<p>Data Collection Date: Monday, October 31, 2022 - Sunday, March 12, 2023</p>
-<p>Version: 1.1</p>
-<div>Downloads: <span>Austria - Wave 1 (version 1.1) v1.1, 15.3 MB</span>
- <a href="https://ggp.colectica.org/Item/int.ggp/dd79">Browse Dataset</a>
- <a href="https://www.ggp-i.org/form/download/95/">Login to Download</a></div>
-<p>Other versions: <a href="/dataset/ggs2-at-wave1-v1-0/">View version 1.0</a>
-<a href="/dataset/ggs2-at-wave1-v1-1/">View version 1.1</a></p>"""
-
-AT10 = """<h1>Austria – Wave 1 v1.0</h1><p>Version: 1.0</p>
-<div><span>Austria - Wave 1 (version 1.0) v1.0, 14.9 MB</span>
- <a href="/form/download/41/">Login to Download</a></div>
-<a href="/dataset/ggs2-at-wave1/">View version 1.1</a>"""
-
-NL = """<h1>Netherlands – Wave 1 v2.0</h1><p>Version: 2.0</p>
-<div><span>Netherlands - Wave 1, 1.2 GB</span><a href="/form/download/96/">Login to Download</a></div>"""
-
-FR = "<h1>France – Wave 1</h1><p>Coming soon</p>"
-
-FFS = """<h1>USA – The Family and Fertility Survey</h1><p>Version: 1.0</p>
-<div><span>USA FFS, 800 KB</span><a href="/form/download/7/">Login to Download</a></div>"""
-
-PAGES = {
-    "/data-catalog/": CATALOG,
-    "/dataset/ggs2-at-wave1/": AT,
-    "/dataset/ggs2-at-wave1-v1-1/": AT,  # the live site also gives the latest version its own page
-    "/dataset/ggs2-at-wave1-v1-0/": AT10,
-    "/dataset/ggs2-nl-wave1/": NL,
-    "/dataset/upcoming-ggs2-fr-wave1/": FR,
-    "/dataset/ffs-us-thefamilyandfertilitysurvey/": FFS,
-}
-
-def row(label, did):
-    return f'<li><div>{label}</div><div><a href="/form/download/{did}/" target="_blank">Download</a></div></li>'
-
-
-# the logged-in data access page: hidden sections, each list twice (all, then in columns), as on the live site
-HH = f"<h3>Harmonized Histories </h3><ul>{row('Part 1', 1)}{row('Part 2', 84)}</ul>"
-EXTRA = f"<h3>NKPS</h3><ul>{row('NKPS', 61)}</ul>"
-FORM = f"""<h1>Data Access</h1><form action="/form/admin/logout/?next=/form/"><button>Logout</button></form>
-<section><h2>Generations and Gender Survey - Round 2 (GGS-II)</h2><h3>Austria</h3><ul>{row('Wave 1', 95)}</ul></section>
-<section x-data="{{ open: false }}"><h2>Harmonized Histories</h2><button>Show 2 datasets</button>
- <div x-show="open"><div>{HH}</div><div>{HH}</div></div></section>
-<section x-data="{{ open: false }}"><h2>Additional Datasets</h2><button>Show 1 datasets</button>
- <div x-show="open"><div>{EXTRA}</div><div><div>{EXTRA}</div></div></div></section>"""
-TOKEN = "https://www.ggp-i.org/form/accounts/login/email/s3cr3t/"
+KEY = "k3y-s3cr3t"  # the test's API key: must never appear in a log, a file or an error
 
 
 def make_zip(members):
@@ -134,29 +79,60 @@ def tree(d):
     return sorted(f.relative_to(d).as_posix() for f in d.rglob("*") if f.is_file())
 
 
+# the files of the API's catalogue: (id, dataset_id, collection, country, wave, version, filename)
+FILES = [
+    (95, "ggs2-at-wave1", "ggs2", "AT", "wave1", "1.1", "ggs2-at-wave1-v1-1.zip"),
+    (41, "ggs2-at-wave1", "ggs2", "AT", "wave1", "1.0", "ggs2-at-wave1-v1-0.zip"),  # an older release
+    (96, "ggs2-nl-wave1", "ggs2", "NL", "wave1", "2.0", "ggs2-nl-wave1-v2-0.zip"),  # agreement not signed: 403
+    (7, "ffs-us-thefamilyandfertilitysurvey", "ffs", "US", "thefamilyandfertilitysurvey", "",
+     "ffs-us-thefamilyandfertilitysurvey-ffs-usa.zip"),  # FFS has no version
+    (117, "teaching-xt-starter", "teaching", "XT", "starter", "1.0", "part1.zip"),  # one release, two files
+    (150, "teaching-xt-starter", "teaching", "XT", "starter", "1.0", "part2.zip"),
+    (99, "ggs2-fr-wave1", "ggs2", "FR", "wave1", "1.0", "ggs2-fr-wave1-v1-0.zip"),  # awaiting verification
+    (98, "../evil", "ggs2", "XX", "wave1", "1.0", "evil.zip"),  # an id that is no folder name
+]
+
+
+def content(fid):  # looked up when asked for: a test may replace AT_ZIP
+    return {95: AT_ZIP, 41: make_zip({"x.dta": b"old"}), 96: b"", 7: FFS_ZIP, 98: b"x", 99: b"x",
+            117: make_zip({"x.dta": b"d"}), 150: make_zip({"x.dta": b"e"})}[fid]
+
+
+def files():
+    out = []
+    for fid, ds, coll, cc, wave, ver, name in FILES:
+        sha = hashlib.sha256(content(fid)).hexdigest()
+        out.append(dict(id=fid, dataset_id=ds, collection=coll, country=cc, wave=wave, version=ver, filename=name,
+                        sha256=sha, download_url=None if fid == 99 else f"/api/v1/files/{fid}/download?sha256={sha}",
+                        can_download=fid != 96))
+    return out
+
+
 def handler(req):
+    auth = req.headers.get("authorization")
+    if auth not in (None, f"Bearer {KEY}"):
+        return httpx.Response(401, json={"detail": "Invalid or expired API key."})
     p = req.url.path
-    if p in PAGES:
-        return httpx.Response(200, text=PAGES[p])
-    if p == "/form/accounts/login/email/s3cr3t/":
-        return httpx.Response(200, text="ok", headers={"set-cookie": "sessionid=s1; Path=/"})
-    if p == "/form/":
-        ok = "sessionid=s1" in req.headers.get("cookie", "")
-        return httpx.Response(200, text=FORM if ok else "we'll send you a secure login link")
-    if p in ("/form/download/1/", "/form/download/84/", "/form/download/61/"):
-        return httpx.Response(200, content=make_zip({"x.dta": b"d"}), headers={"content-type": "application/zip"})
-    if p == "/form/download/95/":
-        return httpx.Response(200, content=AT_ZIP, headers={
-            "content-type": "application/zip", "content-disposition": 'attachment; filename="AT_w1.zip"'})
-    if p == "/form/download/7/":
-        return httpx.Response(200, content=FFS_ZIP, headers={"content-type": "application/zip"})
-    if p == "/form/download/96/":
-        return httpx.Response(200, text="<html>sign the agreement</html>", headers={"content-type": "text/html"})
-    return httpx.Response(404)
+    if p == "/api/v1/files":
+        return httpx.Response(200, json=files())
+    fid = p.removeprefix("/api/v1/files/").removesuffix("/download")
+    if not fid.isdigit() or int(fid) not in {f[0] for f in FILES}:
+        return httpx.Response(404, json={"detail": "Not found."})
+    if auth is None:
+        return httpx.Response(401, json={"detail": "A personal API key is required."})
+    data = content(int(fid))
+    if req.url.params.get("sha256") != hashlib.sha256(data).hexdigest():
+        return httpx.Response(409, json={"detail": "The file has changed."})
+    if fid == "96":
+        return httpx.Response(403, json={"detail": "Sign the data agreement for this dataset first."})
+    headers = {"content-type": "application/octet-stream"}
+    if fid == "95":
+        headers["content-disposition"] = 'attachment; filename="AT_w1.zip"'
+    return httpx.Response(200, content=data, headers=headers)
 
 
-def portal(tmp_path, url=None, **kw):
-    return ggpClient(tmp_path, url, transport=httpx.MockTransport(handler), **kw)
+def portal(tmp_path, key=KEY, **kw):
+    return ggpClient(tmp_path, key, transport=httpx.MockTransport(handler), **kw)
 
 
 def test_slug_and_naming():
@@ -169,24 +145,33 @@ def test_slug_and_naming():
     ffs = parse.parse_slug("ffs-us-thefamilyandfertilitysurvey")
     assert parse.naming(ffs, "x", "1.0") == ("ffs/us", "ffs_us_v1.0")
     assert parse.parse_slug("weird")["project"] == "OTHER"
+    t = parse.parse_slug("teaching-xt-starter")
+    assert (t["project"], t["country"], t["wave"]) == ("TEACHING", "XT", "starter")
+    assert parse.naming(t, "teaching-xt-starter", "1.0") == ("teaching/starter/xt", "teaching_starter_xt_v1.0")
+    assert parse.naming(parse.parse_slug("hh-harmonized-histories"), "x", None) == (
+        "hh/harmonized-histories", "hh_harmonized-histories")
 
 
-def test_catalog_keeps_only_dataset_pages():
-    assert parse.parse_catalog(CATALOG) == [
-        "ggs2-at-wave1", "ggs2-nl-wave1", "upcoming-ggs2-fr-wave1", "ffs-us-thefamilyandfertilitysurvey"]
-    assert parse.slug_from_href("/dataset/../x/") is None
-
-
-def test_dataset_page():
-    d = parse.parse_dataset(AT, "ggs2-at-wave1")
-    assert d["version"] == "1.1" and d["country_name"] == "Austria"
-    assert (d["collected_from"], d["collected_to"]) == ("2022-10-31", "2023-03-12")
-    assert d["colectica_url"].endswith("/c7fc")
-    assert d["other_versions"] == ["ggs2-at-wave1-v1-0", "ggs2-at-wave1-v1-1"]
-    assert d["files"] == [dict(download_id=95, url="https://www.ggp-i.org/form/download/95/",
-                               label="Austria - Wave 1 (version 1.1) v1.1", size_mb=15.3)]
-    assert parse.parse_dataset(NL, "ggs2-nl-wave1")["files"][0]["size_mb"] == 1228.8
-    assert parse.parse_dataset(FR, "x")["files"] == []
+def test_api_files_become_datasets():
+    found, skipped = parse.parse_files(files())
+    assert sorted(found) == ["ffs-us-thefamilyandfertilitysurvey", "ggs2-at-wave1", "ggs2-at-wave1-v1-0",
+                             "ggs2-nl-wave1", "teaching-xt-starter"]  # the newest release is the dataset itself
+    at = found["ggs2-at-wave1"]
+    assert at["version"] == "1.1" and at["page_url"] == "https://www.ggp-i.org/api/v1/datasets/ggs2-at-wave1/latest"
+    assert found["ggs2-at-wave1-v1-0"]["page_url"].endswith("/datasets/ggs2-at-wave1/v1.0")
+    f = at["files"][0]
+    assert (f["download_id"], f["label"]) == (95, "ggs2-at-wave1-v1-1.zip")
+    assert f["url"] == f"https://www.ggp-i.org/api/v1/files/95/download?sha256={f['sha256']}"
+    assert [f["download_id"] for f in found["teaching-xt-starter"]["files"]] == [117, 150]
+    assert found["ffs-us-thefamilyandfertilitysurvey"]["version"] is None
+    assert sorted(skipped) == ["../evil 1.0 (file 98)", "ggs2-fr-wave1 1.0 (file 99)"]
+    # a link whose checksum is not the file's is no pinned link
+    e = dict(files()[0], download_url="/api/v1/files/95/download?sha256=" + "0" * 64)
+    found, skipped = parse.parse_files([e])
+    assert found == {} and list(skipped) == ["ggs2-at-wave1 1.1 (file 95)"]
+    # versions compare as numbers: 1.10 is newer than 1.9
+    two = [dict(files()[0], id=1, version="1.9"), dict(files()[0], id=2, version="1.10")]
+    assert sorted(parse.parse_files(two)[0]) == ["ggs2-at-wave1", "ggs2-at-wave1-v1-9"]
 
 
 def test_ext_values():
@@ -251,96 +236,94 @@ def test_sync_download_select(tmp_path):
     con = db.connect(tmp_path / "catalogue.sqlite")
 
     async def first():
-        async with portal(tmp_path, TOKEN) as p:
-            found, failed = await p.sync()
-            await p.login()
+        async with portal(tmp_path) as p:
+            found, skipped = await p.sync()
             rows = db.select(con, downloadable=True)
-            return found, failed, rows, await p.download(rows, tmp_path / "dl")
+            return found, skipped, rows, await p.download(rows, tmp_path / "dl")
 
-    found, failed, rows, (done, skipped, bad) = asyncio.run(first())
-    assert len(found) == 7 and not failed  # v1.0 via "other versions" (v1.1 is the latest: one row), HH, NKPS via the access page
-    # ids follow project, round, wave, country: FFS first, then GGS-II w1 AT, AT v1.0, FR, NL, then HH, OTHER
+    found, skipped, rows, (done, skipped_dl, bad) = asyncio.run(first())
+    assert len(found) == 5 and len(skipped) == 2  # FR awaits verification, ../evil is no folder name
+    # ids follow project, round, wave, country: FFS first, then GGS-II w1 AT, AT v1.0, NL, then TEACHING
     ids = {r["slug"]: r["id"] for r in db.select(con, all_versions=True)}
     assert ids == {"ffs-us-thefamilyandfertilitysurvey": 1, "ggs2-at-wave1": 2, "ggs2-at-wave1-v1-0": 3,
-                   "upcoming-ggs2-fr-wave1": 4, "ggs2-nl-wave1": 5, "hh-harmonized-histories": 6, "other-nkps": 7}
+                   "ggs2-nl-wave1": 4, "teaching-xt-starter": 5}
     assert [r["slug"] for r in db.select(con)] == [
-        "ffs-us-thefamilyandfertilitysurvey", "ggs2-at-wave1", "upcoming-ggs2-fr-wave1", "ggs2-nl-wave1",
-        "hh-harmonized-histories", "hh-harmonized-histories", "other-nkps"]  # one row per file: HH has two
-    assert [r["id"] for r in db.select(con, ids=db.parse_ids("2-3,5"), all_versions=True)] == [2, 3, 5]
+        "ffs-us-thefamilyandfertilitysurvey", "ggs2-at-wave1", "ggs2-nl-wave1",
+        "teaching-xt-starter", "teaching-xt-starter"]  # one row per file: the teaching release has two
+    assert [r["id"] for r in db.select(con, ids=db.parse_ids("2-3,5"), all_versions=True)] == [2, 3, 5, 5]
 
     def slugs(**kw):
         return [r["slug"] for r in db.select(con, **kw)]
 
-    nl, at, fr = "ggs2-nl-wave1", "ggs2-at-wave1", "upcoming-ggs2-fr-wave1"
+    nl, at = "ggs2-nl-wave1", "ggs2-at-wave1"
     assert slugs(country="nl") == slugs(country="NL") == [nl]  # one value, any case
     assert slugs(country=["nl", "at"]) == [at, nl]  # a list
-    assert len(slugs()) == len(slugs(project=None, country=[])) == 7  # default: all
-    assert slugs(project=["hh", "other"]) == ["hh-harmonized-histories"] * 2 + ["other-nkps"]
-    assert slugs(project="other", wave="NKPS") == ["other-nkps"]
+    assert len(slugs()) == len(slugs(project=None, country=[])) == 5  # default: all
+    assert slugs(project="teaching", wave="starter") == ["teaching-xt-starter"] * 2
     assert slugs(project="ggs", round=2, wave=1, country=["nl", "at"]) == [at, nl]  # bare 1 means w1
-    assert slugs(round="ii") == slugs(round=2) == [at, fr, nl]
+    assert slugs(round="ii") == slugs(round=2) == [at, nl]
     with pytest.raises(ValueError, match="unknown round"):
         db.select(con, round=1)  # no GGS-I in this catalogue
     with pytest.raises(ValueError, match="unknown country"):
         db.select(con, country=["nl", "xx"])
 
     # default download: datafiles only, in the country folder, named after the dataset
-    assert (done, skipped) == (5, 0)
-    assert [b[0] for b in bad] == ["ggs2-nl-wave1"] and "web page" in bad[0][1]
+    assert (done, skipped_dl) == (4, 0)
+    assert [b[0] for b in bad] == ["ggs2-nl-wave1"] and "HTTP 403: Sign the data agreement" in bad[0][1]
     at_dir = tmp_path / "dl/ggs-ii/w1/at"
     ffs_dir, conv_dir = tmp_path / "dl/ffs/us", tmp_path / "download/processed/ffs/us"
     assert tree(at_dir) == ["ggs2_w1_at_v1.1.dta", "ggs2_w1_at_v1.1.sav"]
-    assert tree(ffs_dir) == ["ffs_us_v1.0.dat", "ffs_us_v1.0.sps", "ffs_us_v1.0.tbl"]  # FFS: raw here
+    assert tree(ffs_dir) == ["ffs_us.dat", "ffs_us.sps", "ffs_us.tbl"]  # FFS: raw here
     assert tree(conv_dir) == ["converted_data.dta"]  # and converted (dta by default) in download/processed
-    sps = (ffs_dir / "ffs_us_v1.0.sps").read_bytes().decode("latin-1")  # rewritten: names with _, FILE= the new .dat
-    assert sps.startswith("DATA LIST FILE='ffs_us_v1.0.dat' records=2\r\n")
+    sps = (ffs_dir / "ffs_us.sps").read_bytes().decode("latin-1")  # rewritten: names with _, FILE= the new .dat
+    assert sps.startswith("DATA LIST FILE='ffs_us.dat' records=2\r\n")
     assert "V004_01  15-16" in sps and "\r\n V005_01\r\n" in sps and '"Caseweight in US$"' in sps
     assert "$01" not in sps
-    assert (ffs_dir / "ffs_us_v1.0.tbl").read_bytes() == b"TABLE 4 BY IND01_01\r\nincome US$ 100\r\n"  # names only
+    assert (ffs_dir / "ffs_us.tbl").read_bytes() == b"TABLE 4 BY IND01_01\r\nincome US$ 100\r\n"  # names only
     assert (at_dir / "ggs2_w1_at_v1.1.dta").read_bytes() == b"dta"
     assert tuple(con.execute("SELECT local_path, fetched FROM file WHERE download_id=95").fetchone()) == (
         "ggs-ii/w1/at/ggs2_w1_at_v1.1", "csv dta sav")
     assert not list(tmp_path.rglob("*.part"))
-    assert os.stat(tmp_path / ".session.json").st_mode & 0o777 == 0o600
-    assert "s3cr3t" not in (tmp_path / ".session.json").read_text()
 
-    def again(force=False, **kw):  # new process: no access url, the saved session is enough
+    def again(force=False, **kw):  # a new process: the key comes from the environment
         async def go():
-            async with portal(tmp_path, force=force) as p:
-                await p.login()
+            async with portal(tmp_path, None, force=force) as p:
                 res = await p.download(root=tmp_path / "dl", **kw)
                 return res[:2]
         return asyncio.run(go())
 
-    assert tree(tmp_path / "dl/hh/harmonized-histories") == [
-        "hh_harmonized-histories_1.dta", "hh_harmonized-histories_84.dta"]  # two files: the download id tells them apart
-    assert tree(tmp_path / "dl/other/nkps") == ["other_nkps.dta"]
-    assert again() == (0, 5)  # same request: nothing to do
-    assert again(ext="dta") == (0, 5)  # a subset for the others; FFS already has its dta
-    assert again(ext="csv") == (0, 5)  # FFS converts to dta or sav only: csv means its default dta
-    assert again(ext="sav") == (1, 4)  # FFS converted to sav as well
-    assert tree(conv_dir) == ["converted_data.dta", "converted_data.sav"]
-    (at_dir / "ggs2_w1_at_v1.1.dta").write_bytes(b"my edits")
-    assert again(metadata=True) == (5, 0)
-    assert (at_dir / "ggs2_w1_at_v1.1.dta").read_bytes() == b"my edits"  # fetched again for the docs: existing file kept
-    assert tree(at_dir) == ["ggs2_w1_at_v1.1.dta", "ggs2_w1_at_v1.1.sav", "ggs2_w1_at_v1.1/docs/Codebook.pdf"]  # documents: a folder
-    assert tree(ffs_dir) == ["docs/readme.txt", "ffs_us_v1.0.dat", "ffs_us_v1.0.sps", "ffs_us_v1.0.tbl"]
-    assert not list(ffs_dir.parent.glob(".unpack-*"))  # the temporary folder is gone
-    assert again(metadata=True) == (0, 5)
-    assert again(force=True) == (5, 0)  # force: everything again, existing files overwritten
-    assert (at_dir / "ggs2_w1_at_v1.1.dta").read_bytes() == b"dta"
-    shutil.rmtree(ffs_dir)  # raw files deleted by hand: downloaded again
-    assert again() == (1, 4) and again(ext="dta") == (0, 5)  # no ext converts to dta too
-    assert "ffs_us_v1.0.dat" in tree(ffs_dir) and "converted_data.dta" in tree(conv_dir)
+    os.environ["GGP_API_KEY"] = KEY
+    try:
+        assert tree(tmp_path / "dl/teaching/starter/xt") == [
+            "teaching_starter_xt_v1.0_117.dta", "teaching_starter_xt_v1.0_150.dta"]  # two files: the id tells them apart
+        assert again() == (0, 4)  # same request: nothing to do
+        assert again(ext="dta") == (0, 4)  # a subset for the others; FFS already has its dta
+        assert again(ext="csv") == (0, 4)  # FFS converts to dta or sav only: csv means its default dta
+        assert again(ext="sav") == (1, 3)  # FFS converted to sav as well
+        assert tree(conv_dir) == ["converted_data.dta", "converted_data.sav"]
+        (at_dir / "ggs2_w1_at_v1.1.dta").write_bytes(b"my edits")
+        assert again(metadata=True) == (4, 0)
+        assert (at_dir / "ggs2_w1_at_v1.1.dta").read_bytes() == b"my edits"  # fetched again for the docs: existing file kept
+        assert tree(at_dir) == ["ggs2_w1_at_v1.1.dta", "ggs2_w1_at_v1.1.sav", "ggs2_w1_at_v1.1/docs/Codebook.pdf"]  # documents: a folder
+        assert tree(ffs_dir) == ["docs/readme.txt", "ffs_us.dat", "ffs_us.sps", "ffs_us.tbl"]
+        assert not list(ffs_dir.parent.glob(".unpack-*"))  # the temporary folder is gone
+        assert again(metadata=True) == (0, 4)
+        assert again(force=True) == (4, 0)  # force: everything again, existing files overwritten
+        assert (at_dir / "ggs2_w1_at_v1.1.dta").read_bytes() == b"dta"
+        shutil.rmtree(ffs_dir)  # raw files deleted by hand: downloaded again
+        assert again() == (1, 3) and again(ext="dta") == (0, 4)  # no ext converts to dta too
+        assert "ffs_us.dat" in tree(ffs_dir) and "converted_data.dta" in tree(conv_dir)
+    finally:
+        del os.environ["GGP_API_KEY"]
 
-    # every run is in the log next to the data, the access link never is
+    # every run is in the log next to the data, the key never is
     text = (tmp_path / "ggp_client.log").read_text()
-    assert "INFO sync: indexed 7 datasets, 0 failed" in text
-    assert "INFO login: logged in with the access link" in text and "INFO login: saved session reused" in text
+    assert "INFO sync: indexed 5 datasets (6 files), 2 files left out" in text
+    assert "WARNING sync: ggs2-fr-wave1 1.0 (file 99) left out: no checksum-pinned download link" in text
     assert "INFO downloaded ggs2-at-wave1: " in text and "files kept in ggs-ii/w1/at/ggs2_w1_at_v1.1" in text
-    assert "ERROR failed ggs2-nl-wave1: got a web page" in text
-    assert "INFO skipped ffs-us-thefamilyandfertilitysurvey: already in ffs/us/ffs_us_v1.0" in text
-    assert "s3cr3t" not in text
+    assert "ERROR failed ggs2-nl-wave1: HTTP 403" in text
+    assert "INFO skipped ffs-us-thefamilyandfertilitysurvey: already in ffs/us/ffs_us" in text
+    assert KEY not in text and not any(KEY in f.read_text(errors="ignore") for f in tmp_path.glob("*") if f.is_file())
     assert not logging.getLogger("ggp_client").handlers  # each client removes its file handler on exit
 
 
@@ -348,9 +331,8 @@ def test_ext_without_matches_fails_and_leaves_no_folder(tmp_path):
     con = db.connect(tmp_path / "catalogue.sqlite")
 
     async def go():
-        async with portal(tmp_path, TOKEN) as p:
+        async with portal(tmp_path) as p:
             await p.sync()
-            await p.login()
             return await p.download(db.select(con, country="at", downloadable=True), tmp_path / "dl", ext="csv")
 
     done, _, bad = asyncio.run(go())
@@ -359,64 +341,77 @@ def test_ext_without_matches_fails_and_leaves_no_folder(tmp_path):
     assert con.execute("SELECT local_path FROM file WHERE download_id=95").fetchone()[0] is None
 
 
-def no_terminal(prompt):
-    raise EOFError  # what getpass raises when there is nobody to ask
+def test_without_a_key_sync_works_and_downloads_say_what_is_missing(tmp_path, monkeypatch):
+    monkeypatch.delenv("GGP_API_KEY", raising=False)
 
-
-def login(tmp_path, url=None):
     async def go():
-        async with portal(tmp_path, url) as p:
-            await p.login()
-    asyncio.run(go())
+        async with portal(tmp_path, None, country="at") as p:
+            found, _ = await p.sync()
+            return found, await p.download(ext="dta")
+
+    found, (done, _, bad) = asyncio.run(go())
+    assert len(found) == 5 and done == 0
+    assert "A personal API key is required. (set GGP_API_KEY" in bad[0][1]
+    assert "no API key: public catalogue only" in (tmp_path / "ggp_client.log").read_text()
 
 
-def test_login_errors_never_leak_the_token(tmp_path, monkeypatch):
-    monkeypatch.setattr("getpass.getpass", no_terminal)
-    with pytest.raises(LoginError, match="no valid session"):
-        login(tmp_path)
-    with pytest.raises(LoginError) as e:
-        login(tmp_path, "https://www.ggp-i.org/form/accounts/login/email/wrong-t0k3n/")
-    assert "wrong-t0k3n" not in str(e.value)
-    with pytest.raises(LoginError, match="must start with") as e:  # never request some other site
-        login(tmp_path, "https://evil.example/t0k3n/")
-    assert "t0k3n" not in str(e.value)
+def test_a_wrong_key_stops_sync_and_is_never_shown(tmp_path):
+    async def go():
+        async with portal(tmp_path, "wr0ng-k3y") as p:
+            await p.sync()
+
+    with pytest.raises(ApiKeyError, match="Invalid or expired API key") as e:
+        asyncio.run(go())
+    assert "wr0ng" not in str(e.value) and "wr0ng" not in repr(portal(tmp_path, "wr0ng-k3y"))
+    assert "wr0ng" not in (tmp_path / "ggp_client.log").read_text()
 
 
-def test_login_asks_for_the_link_only_when_needed(tmp_path, monkeypatch):
-    asked = []
-    monkeypatch.setattr("getpass.getpass", lambda prompt: asked.append(prompt) or f"  {TOKEN}\n")
-    login(tmp_path)  # no argument, no environment variable, no session: asked once
-    assert len(asked) == 1 and (tmp_path / ".session.json").exists()
-    login(tmp_path)  # the saved session works: not asked again
-    assert len(asked) == 1
+def test_the_key_goes_to_the_api_only(tmp_path):
+    seen = []
+
+    def spy(req):
+        seen.append((req.url.host, req.headers.get("authorization")))
+        return handler(req)
+
+    async def go():
+        async with ggpClient(tmp_path, KEY, transport=httpx.MockTransport(spy), country="at") as p:
+            await p.sync()
+            p.con.execute("UPDATE file SET url='https://evil.example/api/v1/files/95/download?sha256=' || sha256")
+            return await p.download(p.select())
+
+    done, _, bad = asyncio.run(go())
+    assert done == 0 and "no checksum-pinned download link" in bad[0][1]
+    assert seen == [("www.ggp-i.org", f"Bearer {KEY}")]  # the listing only: nothing was sent to evil.example
 
 
-def test_login_ignores_an_environment_variable(tmp_path, monkeypatch):
-    # a link is valid for seven days: it is asked for, not kept in the environment
-    monkeypatch.setattr("getpass.getpass", no_terminal)
-    monkeypatch.setenv("GGP_ACCESS_URL", TOKEN)
-    with pytest.raises(LoginError, match="no valid session"):
-        login(tmp_path)
-
-
-def test_broken_session_file_means_log_in_again(tmp_path, monkeypatch):
-    monkeypatch.setattr("getpass.getpass", no_terminal)
-    (tmp_path / ".session.json").write_text("")  # a write that was cut off
-    (tmp_path / ".session.json").chmod(0o644)
-    login(tmp_path, TOKEN)
-    assert os.stat(tmp_path / ".session.json").st_mode & 0o777 == 0o600
-    login(tmp_path)  # and the new one is valid
-
-
-def test_resync_drops_replaced_links_and_ids_accept_reversed_ranges():
+def test_resync_drops_replaced_files_and_ids_accept_reversed_ranges():
     con = db.connect(":memory:")
-    page = dict(version="1.0", country_name="AT", title="t", collected_from=None, collected_to=None,
+    page = dict(version="1.0", country_name=None, title=None, collected_from=None, collected_to=None,
                 colectica_url=None)
-    for files in ([95], [97], []):  # link 95 replaced by 97, then a page where no link was found
+    for files_ in ([95], [97], []):  # file 95 replaced by 97, then a release with no file listed
         db.upsert(con, "ggs2-at-wave1", {**page, "files": [
-            dict(download_id=i, label="a", size_mb=1, url=f"u{i}") for i in files]})
+            dict(download_id=i, label="a", size_mb=None, url=f"u{i}", sha256="ab") for i in files_]})
     assert [(r["download_id"], r["n_files"]) for r in db.select(con)] == [(97, 1)]
     assert db.parse_ids("12-3, 5") == [(3, 12), (5, 5)]
+
+
+def test_rows_from_older_versions_are_not_downloadable_until_synced(tmp_path):
+    import sqlite3
+    old = sqlite3.connect(tmp_path / "catalogue.sqlite")  # the file table as version 0.2 made it
+    old.executescript(db.SCHEMA.replace("  sha256 TEXT,", ""))
+    old.close()
+    con = db.connect(tmp_path / "catalogue.sqlite")
+    db.upsert(con, "ggs2-at-wave1", dict(version="1.1", country_name=None, title=None, collected_from=None,
+                                         collected_to=None, colectica_url=None,
+                                         files=[dict(download_id=95, label="a", size_mb=1, url="/form/download/95/")]))
+    assert db.select(con) and not db.select(con, downloadable=True)  # an old portal link: run sync first
+    con.commit()
+
+    async def go():
+        async with portal(tmp_path) as p:
+            await p.sync()
+            return [r["download_id"] for r in p.select() if r["country"] == "AT"]
+    assert asyncio.run(go()) == [95]  # the same file id, now with its pinned link
 
 
 def test_concurrency_must_be_positive(tmp_path):
@@ -424,33 +419,9 @@ def test_concurrency_must_be_positive(tmp_path):
         ggpClient(tmp_path, concurrency=0)
 
 
-def test_access_page_sections():
-    found = parse.parse_access(FORM)
-    assert sorted(found) == ["hh-harmonized-histories", "other-nkps"]  # GGS-II rows come from the public pages
-    assert [(f["download_id"], f["label"]) for f in found["hh-harmonized-histories"]["files"]] == [
-        (1, "Part 1"), (84, "Part 2")]  # the repeated list is merged
-    p = parse.parse_slug("other-nkps")
-    assert (p["project"], p["wave"], p["country"]) == ("OTHER", "nkps", "")
-    assert parse.naming(parse.parse_slug("hh-harmonized-histories"), "x", None) == (
-        "hh/harmonized-histories", "hh_harmonized-histories")
-
-
-def test_sync_without_login_still_indexes_the_public_pages(tmp_path, monkeypatch):
-    monkeypatch.setattr("getpass.getpass", no_terminal)
-    con = db.connect(tmp_path / "catalogue.sqlite")
-
-    async def go():
-        async with portal(tmp_path) as p:
-            return await p.sync()
-
-    found, failed = asyncio.run(go())
-    assert len(found) == 5 and list(failed) == ["data access page"]
-    assert "skipped" in failed["data access page"]
-
-
 def test_client_holds_con_and_filtered_rows(tmp_path):
     async def go():
-        async with ggpClient(tmp_path, TOKEN, project="ggs", round=2, wave=["w1"], country=["at", "nl"],
+        async with ggpClient(tmp_path, KEY, project="ggs", round=2, wave=["w1"], country=["at", "nl"],
                              transport=httpx.MockTransport(handler)) as p:
             assert p.rows == [] and p.con is not None  # empty catalogue until the first sync
             await p.sync()
@@ -529,8 +500,8 @@ def test_download_ggs_script(tmp_path, capsys, monkeypatch):
     spec = importlib.util.spec_from_file_location("download_ggs", path)
     script = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(script)
-    code = asyncio.run(script.main(tmp_path, access_url=TOKEN, transport=httpx.MockTransport(handler)))
-    assert code == 1  # the fake NL file is a web page: reported, and the exit code says so
+    code = asyncio.run(script.main(tmp_path, api_key=KEY, transport=httpx.MockTransport(handler)))
+    assert code == 1  # the fake NL file needs an agreement: reported, and the exit code says so
     out = capsys.readouterr().out
     assert "download: 1 done, 0 skipped (already there), 1 failed" in out and "failed: download: ggs2-nl-wave1" in out
     assert "stata: 1 done" in out
@@ -543,7 +514,7 @@ def test_download_ggs_script(tmp_path, capsys, monkeypatch):
     df, m = pyreadstat.read_dta(cons / "ggs-ii_w1.dta", output_format="polars")
     assert m.variable_value_labels["age"] == {1: "young", 2: "old"} and m.column_names_to_labels["age"] == "Age group"
     assert df["ggp_country"].to_list() == ["AT"] * 3 and len(df["note"][2]) == 2045  # text cut to Stata's limit
-    assert asyncio.run(script.main(tmp_path, access_url=TOKEN, transport=httpx.MockTransport(handler))) == 1
+    assert asyncio.run(script.main(tmp_path, api_key=KEY, transport=httpx.MockTransport(handler))) == 1
     assert "stata: 0 done, 1 skipped" in capsys.readouterr().out  # up to date: kept
 
 
@@ -637,33 +608,40 @@ def test_merged_meta_harmonizes_labels(tmp_path):
     assert "3" not in m["original_labels"]["cc"]  # labelled one way only
 
 
-def test_download_is_tried_again_when_cut_short_and_checked_against_the_catalogue(tmp_path, monkeypatch):
+def test_download_is_tried_again_until_the_checksum_matches(tmp_path, monkeypatch):
     calls = []
-    zipped = make_zip({"x.dta": b"d" * 100})
 
     def flaky(req):
-        if req.url.path != "/form/download/95/":
+        if req.url.path != "/api/v1/files/95/download":
             return handler(req)
         calls.append(1)
-        body = zipped[:20] if len(calls) < 3 else zipped  # cut short twice, whole the third time
-        return httpx.Response(200, content=body, headers={"content-type": "application/zip",
-                                                          "content-length": str(len(zipped))})
+        if len(calls) == 1:
+            return httpx.Response(429, json={"detail": "Too many downloads."}, headers={"retry-after": "0"})
+        if len(calls) == 2:
+            return httpx.Response(200, content=AT_ZIP[:20])  # cut short: the checksum tells
+        return handler(req)
 
     async def go(h, d):
-        async with ggpClient(d, TOKEN, transport=httpx.MockTransport(h), country="at") as p:
+        async with ggpClient(d, KEY, transport=httpx.MockTransport(h), country="at") as p:
             await p.sync()
-            await p.login()
             return await p.download(ext="dta")
 
-    assert asyncio.run(go(flaky, tmp_path / 'a'))[:3:2] == (1, [])  # done, no failures
+    assert asyncio.run(go(flaky, tmp_path / "a"))[:3:2] == (1, [])  # done, no failures
     assert len(calls) == 3
 
-    calls.clear()  # always cut short: fails after RETRIES attempts, says why
+    calls.clear()  # always damaged: fails after RETRIES attempts, says why
     monkeypatch.setattr(client, "RETRIES", 2)
-    always = lambda req: (calls.append(1) or httpx.Response(200, content=zipped[:20], headers={
-        "content-type": "application/zip", "content-length": str(len(zipped))})) if req.url.path == "/form/download/95/" else handler(req)
-    done, _, failed = asyncio.run(go(always, tmp_path / 'b'))
-    assert done == 0 and len(calls) == 2 and "cut short" in failed[0][1]
+    always = lambda req: (calls.append(1) or httpx.Response(200, content=b"damaged")) \
+        if req.url.path == "/api/v1/files/95/download" else handler(req)
+    done, _, failed = asyncio.run(go(always, tmp_path / "b"))
+    assert done == 0 and len(calls) == 2 and "checksum mismatch, 2 attempts" in failed[0][1]
+    assert not list((tmp_path / "b").rglob("*.part"))
+
+    calls.clear()  # a file that changed on the server since the sync: refused at once, not tried again
+    changed = lambda req: (calls.append(1) or httpx.Response(409, json={"detail": "The file has changed."})) \
+        if req.url.path == "/api/v1/files/95/download" else handler(req)
+    done, _, failed = asyncio.run(go(changed, tmp_path / "c"))
+    assert len(calls) == 1 and "HTTP 409: The file has changed. (the file changed since the last sync: run sync)" in failed[0][1]
 
 
 def test_country_number_from_the_files_own_variable_first():

@@ -9,8 +9,8 @@
 3. consolidate per round and wave: <series>_<wave>.parquet and .meta.json      -> data/download/consolidated
 4. the same as Stata, with the variable and value labels applied: <series>_<wave>.dta
 
-Asks for the emailed access link if there is no valid session (see README, "Logging in"). Work already done is
-kept. Progress is shown and logged in <data_dir>/ggp_client.log. Exits with 1 if any step failed for any file.
+Needs your personal API key in GGP_API_KEY (see README, "API key"). Every file is checked against its SHA-256.
+Work already done is kept. Progress is shown and logged in <data_dir>/ggp_client.log. Exits with 1 if any step failed for any file.
 """
 import asyncio
 import logging
@@ -22,7 +22,6 @@ from ggp_client import consolidate, ggpClient
 async def main(data_dir="data", **client_options):
     async with ggpClient(data_dir, project="ggs", **client_options) as p:  # project GGS is rounds 1 and 2
         await p.sync()
-        await p.login()
         steps = {"download": await p.download(ext="dta"), "preprocess": await p.preprocess(),
                  "consolidate": await p.consolidate()}
         names = consolidate.groups(p.rows, p.downloads, p.processed)

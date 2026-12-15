@@ -1,10 +1,9 @@
-"""Async access to the GGP portal: sync the catalogue, log in, download and unpack files."""
+"""Async access to the GGP data API: sync the catalogue, download, verify and unpack files."""
 import asyncio
-import getpass
+import hashlib
 import json
 import logging
 import os
-import re
 from dataclasses import dataclass, field
 from email.message import Message
 from pathlib import Path
@@ -13,31 +12,49 @@ import httpx
 
 from . import consolidate, db, extract, filters, parse, processing
 
-logging.getLogger("httpx").setLevel(logging.WARNING)  # its INFO lines print request URLs: the access link is one
-log = logging.getLogger("ggp_client")  # never log access_url: it works as a password
+logging.getLogger("httpx").setLevel(logging.WARNING)  # its INFO lines print every request URL
+log = logging.getLogger("ggp_client")  # never log api_key: it works as a password
 LOG_FORMAT = "%(asctime)s %(levelname)s %(message)s"
-RETRIES = 3  # attempts per download
+RETRIES = 3  # attempts per request
 RETRY_WAIT = 2.0  # seconds before the second attempt, doubled each time
+MAX_WAIT = 60.0  # longest wait a Retry-After header may ask for (the API allows 60 downloads a minute)
 
 
-class LoginError(RuntimeError):
+class ApiKeyError(RuntimeError):
     pass
+
+
+def _detail(resp):
+    """The API's error text ({"detail": ...}), else the HTTP reason."""
+    try:
+        return str(resp.json()["detail"])
+    except (ValueError, KeyError, TypeError):
+        return resp.reason_phrase or "error"
+
+
+def _wait(resp, attempt):
+    try:
+        return min(float(resp.headers["retry-after"]), MAX_WAIT)
+    except (KeyError, ValueError, TypeError):
+        return RETRY_WAIT * 2 ** (attempt - 1)
 
 
 @dataclass
 class ggpClient:
-    """The catalogue (self.con), the rows your filters select (self.rows), and the portal session.
+    """The catalogue (self.con), the rows your filters select (self.rows), and the API connection.
 
+    api_key: your personal API key (create one on the portal, under your account); default: the GGP_API_KEY
+    environment variable. Without one, sync lists the public catalogue and downloads of protected files fail.
     project, round, wave, country, ids and all_versions are the filters of db.select;
     None means all. self.rows is refreshed after sync and download.
     force: download and overwrite even files that already exist; by default existing files are never touched.
     Sync and downloads are logged to the "ggp_client" logger and to data_dir/ggp_client.log.
     Downloads go to data_dir/download/raw; FFS conversions and parquet files to data_dir/download/processed;
     stacked files to data_dir/download/consolidated;
-    the catalogue, session and log stay in data_dir.
+    the catalogue and log stay in data_dir.
     """
     data_dir: str | Path = "data"
-    access_url: str | None = field(default=None, repr=False)  # secret: never logged, stored or put in errors
+    api_key: str | None = field(default=None, repr=False)  # secret: never logged, stored or put in errors
     concurrency: int = 8
     project: object = None
     round: object = None
@@ -56,13 +73,15 @@ class ggpClient:
         self.consolidated = self.dir / "download" / "consolidated"
         if self.concurrency < 1:
             raise ValueError("concurrency must be 1 or more")  # 0 would wait forever
+        self.api_key = (self.api_key or os.environ.get("GGP_API_KEY") or "").strip() or None
         self.con = db.connect(self.dir / "catalogue.sqlite")
         self.rows = self.select()  # raises ValueError for a filter value that is not in the catalogue
         self.sem = asyncio.Semaphore(self.concurrency)
-        self.client = httpx.AsyncClient(
-            base_url=parse.BASE, follow_redirects=True, timeout=60,
-            transport=self.transport, headers={"User-Agent": "ggp-client/0.2"},
-        )
+        headers = {"User-Agent": "ggp-client/0.3"}
+        if self.api_key:  # httpx drops it on a redirect to another site
+            headers["Authorization"] = "Bearer " + self.api_key
+        self.client = httpx.AsyncClient(base_url=parse.BASE, follow_redirects=True, timeout=60,
+                                        transport=self.transport, headers=headers)
         self._log_file = logging.FileHandler(self.dir / "ggp_client.log", encoding="utf-8")
         self._log_file.setFormatter(logging.Formatter(LOG_FORMAT))
         log.addHandler(self._log_file)
@@ -81,113 +100,48 @@ class ggpClient:
         log.removeHandler(self._log_file)
         self._log_file.close()
 
-    async def _text(self, url):
-        for attempt in range(3):
+    async def _json(self, url):
+        for attempt in range(1, RETRIES + 1):
+            wait = RETRY_WAIT * 2 ** (attempt - 1)
             try:
                 async with self.sem:
                     r = await self.client.get(url)
-                if r.status_code < 500:
-                    r.raise_for_status()
-                    return r.text
             except httpx.TransportError as e:
-                log.warning("%s: %s, attempt %d of 3", url, type(e).__name__, attempt + 1)
+                problem = type(e).__name__
             else:
-                log.warning("%s: HTTP %d, attempt %d of 3", url, r.status_code, attempt + 1)
-            if attempt < 2:
-                await asyncio.sleep(2 ** attempt)
-        raise RuntimeError(f"giving up on {url}")
+                if r.status_code == 401:
+                    raise ApiKeyError(f"{_detail(r)} (GGP_API_KEY)")
+                if r.status_code < 500 and r.status_code != 429:
+                    if r.is_error:
+                        raise RuntimeError(f"{url}: HTTP {r.status_code}: {_detail(r)}")
+                    return r.json()
+                problem, wait = f"HTTP {r.status_code}", _wait(r, attempt)
+            log.warning("%s: %s, attempt %d of %d", url, problem, attempt, RETRIES)
+            if attempt < RETRIES:
+                await asyncio.sleep(wait)
+        raise RuntimeError(f"giving up on {url}: {problem}")
 
     async def sync(self, dump=None):
-        """Index the catalogue. Returns (found, failed) by slug.
+        """Index the catalogue from the API. Returns ({slug: dataset}, {file: why it was left out}).
 
-        The public pages need no login. Harmonized Histories and Additional Datasets are listed only
-        on the data access page, so sync logs in (see login) to add them; without a login they are
-        skipped and reported in failed, and the public part is still indexed.
+        Without an API key the public catalogue is listed; with one, also what only your key may see.
+        dump: a folder to save the API's answer in (files.json), for debugging.
         """
-        slugs = parse.parse_catalog(await self._text(parse.CATALOG_URL))
-        seen, found, failed, todo = set(slugs), {}, {}, slugs
+        entries = await self._json(parse.FILES_URL)
         if dump:
             Path(dump).mkdir(parents=True, exist_ok=True)
-        while todo:  # each round also visits "other versions" discovered on the previous one
-            pages = await asyncio.gather(*(self._text(parse.page_url(s)) for s in todo),
-                                         return_exceptions=True)
-            nxt = []
-            for slug, html in zip(todo, pages):
-                if isinstance(html, Exception):
-                    failed[slug] = str(html) or type(html).__name__
-                    log.error("sync: %s failed: %s", slug, failed[slug])
-                    continue
-                if dump:
-                    (Path(dump) / f"{slug}.html").write_text(html, encoding="utf-8")
-                found[slug] = parse.parse_dataset(html, slug)
-                nxt += [s for s in found[slug]["other_versions"] if s not in seen]
-                seen.update(found[slug]["other_versions"])
-            todo = nxt
-        try:
-            await self.login()
-            html = await self._text("/form/")
-            if dump:
-                (Path(dump) / "form.html").write_text(html, encoding="utf-8")
-            found.update(parse.parse_access(html))
-        except (RuntimeError, httpx.HTTPError) as e:  # LoginError is a RuntimeError
-            failed["data access page"] = f"Harmonized Histories and Additional Datasets skipped: {e}"
-            log.warning("sync: %s", failed["data access page"])
-        for slug in list(found):  # the latest version often has its own -vX-Y page too: keep only the latest row
-            base = re.sub(r"-v\d+-\d+$", "", slug)
-            if base != slug and base in found and found[base]["version"] == parse.parse_slug(slug)["version"]:
-                del found[slug]
+            (Path(dump) / "files.json").write_text(json.dumps(entries, indent=1), encoding="utf-8")
+        found, skipped = parse.parse_files(entries)
+        for name, why in skipped.items():
+            log.warning("sync: %s left out: %s", name, why)
         for slug in sorted(found, key=parse.sort_key):  # a fresh db numbers datasets in this order
             db.upsert(self.con, slug, found[slug])
         self.con.commit()
         self.rows = self.select()
-        log.info("sync: indexed %d datasets, %d failed", len(found), len(failed))
-        return found, failed
-
-    async def _logged_in(self):
-        return "/logout/" in await self._text("/form/")  # only a logged-in page has the logout form
-
-    async def login(self):
-        """Reuse the saved session if it still works, else log in with the access link.
-
-        The link comes from the access_url argument, else you are asked for it (input hidden, it works as a password).
-        There is no environment variable: a link is valid for seven days, so there is nothing to keep for later.
-        """
-        jar = self.dir / ".session.json"
-        try:
-            saved = json.loads(jar.read_text())
-        except (OSError, ValueError):  # no file, or a half-written one: log in again
-            saved = []
-        for c in saved:
-            self.client.cookies.set(c["name"], c["value"], domain=c["domain"], path=c["path"])
-        if saved and await self._logged_in():
-            log.info("login: saved session reused")
-            return
-        url = (self.access_url or "").strip()
-        if not url:
-            try:
-                url = (await asyncio.to_thread(
-                    getpass.getpass, "No valid session. Paste the emailed access link (input is hidden): ")).strip()
-            except (EOFError, OSError):  # no terminal to ask on
-                pass
-        if not url:
-            raise LoginError("no valid session: run in a terminal to paste the emailed link, or pass access_url "
-                             "(request a fresh link by email on the portal login page)")
-        if not url.startswith(parse.BASE + "/"):
-            raise LoginError(f"the access link must start with {parse.BASE}/")
-        try:
-            await self.client.get(url)
-        except httpx.HTTPError as e:
-            raise LoginError(f"login request failed ({type(e).__name__})") from None
-        if not await self._logged_in():
-            raise LoginError("the access link was not accepted (expired or already used?)")
-        cookies = [dict(name=c.name, value=c.value, domain=c.domain, path=c.path)
-                   for c in self.client.cookies.jar]
-        tmp = jar.with_suffix(".tmp")  # write then rename: a crash never leaves a broken session file
-        tmp.unlink(missing_ok=True)  # O_EXCL below then always creates it with mode 600
-        with os.fdopen(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as f:
-            json.dump(cookies, f)
-        os.replace(tmp, jar)
-        log.info("login: logged in with the access link, session saved")
+        log.info("sync: indexed %d datasets (%d files), %d files left out%s", len(found),
+                 sum(len(d["files"]) for d in found.values()), len(skipped),
+                 "" if self.api_key else "; no API key: public catalogue only")
+        return found, skipped
 
     async def download(self, rows=None, root=None, ext=None, metadata=False):
         """Download the files of `rows` (default: self.rows) and unpack them under root (default: data_dir/download/raw).
@@ -251,50 +205,46 @@ class ggpClient:
                                                    self.processed, self.consolidated, self.force)
 
     async def _download(self, r, part, stem):
-        """Stream the file of row r to `part`; returns (file name, bytes).
+        """Stream the file of row r to `part` and check its SHA-256; returns (file name, bytes).
 
-        A transfer that is cut short, a dropped connection or a server error is tried again, RETRIES times in all.
-        Cut short means fewer bytes than the server announced (Content-Length). Fewer bytes than the catalogue's
-        size_mb is tried again too, but if it stays that way the file is kept with a warning: the catalogue's sizes
-        are rounded, and a file the server delivers whole is not wrong because of a note on a web page.
+        The link carries the checksum, so the API refuses a file that changed (HTTP 409) and a file that arrives
+        damaged fails the check here. A dropped connection, a server error, a rate limit (HTTP 429) or a failed
+        check is tried again, RETRIES times in all.
         """
-        expected = (r["size_mb"] or 0) * 1e6 * 0.95 - 1e5  # a lower bound of the size the catalogue promises
+        m = parse.DOWNLOAD_PATH.fullmatch(r["url"].removeprefix(parse.BASE))
+        if not m:  # also: the key is only ever sent to the API
+            raise RuntimeError("no checksum-pinned download link: run sync")
+        expected = m[1]
         for attempt in range(1, RETRIES + 1):
-            size, problem, cut = 0, None, False
+            size, wait, digest = 0, RETRY_WAIT * 2 ** (attempt - 1), hashlib.sha256()
             try:
-                async with self.sem, self.client.stream("GET", r["url"]) as resp:
-                    resp.raise_for_status()
-                    if "text/html" in resp.headers.get("content-type", ""):
-                        raise RuntimeError("got a web page instead of a file (no access to this dataset yet?)")
-                    disposition = Message()  # parses filename*=UTF-8''... and quoting, as mail headers do
-                    disposition["content-disposition"] = resp.headers.get("content-disposition", "")
-                    name = disposition.get_filename() or stem
-                    with open(part, "wb") as f:  # shortcut: blocking write per 64 KB chunk, use aiofiles if it ever matters
-                        async for chunk in resp.aiter_bytes(1 << 16):
-                            f.write(chunk)
-                            size += len(chunk)
-                    announced = int(resp.headers.get("content-length") or 0)
-                    cut = bool(announced) and not resp.headers.get("content-encoding") and size < announced
-            except httpx.HTTPStatusError as e:
-                if e.response.status_code < 500:
-                    raise
-                problem = f"HTTP {e.response.status_code}"
+                async with self.sem, self.client.stream("GET", m[0]) as resp:
+                    if resp.status_code in (429,) or resp.status_code >= 500:
+                        problem, wait = f"HTTP {resp.status_code}", _wait(resp, attempt)
+                    elif resp.is_error:
+                        await resp.aread()
+                        hint = {401: " (set GGP_API_KEY to your personal API key)" if not self.api_key else
+                                     " (GGP_API_KEY)",
+                                409: " (the file changed since the last sync: run sync)"}.get(resp.status_code, "")
+                        raise RuntimeError(f"HTTP {resp.status_code}: {_detail(resp)}{hint}")
+                    else:
+                        disposition = Message()  # parses filename*=UTF-8''... and quoting, as mail headers do
+                        disposition["content-disposition"] = resp.headers.get("content-disposition", "")
+                        name = disposition.get_filename() or r["label"] or stem
+                        with open(part, "wb") as f:  # shortcut: blocking write per 64 KB chunk, use aiofiles if it ever matters
+                            async for chunk in resp.aiter_bytes(1 << 16):
+                                f.write(chunk)
+                                digest.update(chunk)
+                                size += len(chunk)
+                        if digest.hexdigest() == expected:
+                            return name, size
+                        problem = "checksum mismatch"
             except httpx.TransportError as e:
                 problem = type(e).__name__
-            else:
-                if cut:
-                    problem = "the transfer was cut short"
-                elif size < expected:
-                    problem = f"{size / 1e6:.1f} MB, the catalogue says {r['size_mb']} MB"
-                else:
-                    return name, size
             if attempt == RETRIES:
-                if cut or size == 0:  # nothing usable
-                    raise RuntimeError(f"download failed: {problem}, {RETRIES} attempts")
-                log.warning("%s: %s; kept, the file came whole", r["slug"], problem)
-                return name, size
+                raise RuntimeError(f"download failed: {problem}, {RETRIES} attempts")
             log.warning("%s: %s, attempt %d of %d", r["slug"], problem, attempt, RETRIES)
-            await asyncio.sleep(RETRY_WAIT * 2 ** (attempt - 1))
+            await asyncio.sleep(wait)
 
     async def _fetch(self, r, root, want, metadata, convert=()):
         stem = r["stem"] + (f"_{r['download_id']}" if r["n_files"] > 1 else "")

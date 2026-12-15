@@ -1,4 +1,4 @@
-"""Index and download datasets from the GGP data portal."""
-from .client import LoginError, ggpClient
+"""Index and download datasets from the GGP data API."""
+from .client import ApiKeyError, ggpClient
 
-__all__ = ["ggpClient", "LoginError"]
+__all__ = ["ggpClient", "ApiKeyError"]

@@ -39,7 +39,7 @@ downloads several at a time, preprocessing in worker processes, consolidation as
 
 ```
 data/
-├── catalogue.sqlite, .session.json, ggp_client.log
+├── catalogue.sqlite, ggp_client.log
 └── download/
     ├── raw/ggs-ii/w1/at/ggs2_w1_at_v1.1.dta                  as downloaded, named after the dataset
     ├── processed/ggs-ii/w1/at/ggs2_w1_at_v1.1.parquet

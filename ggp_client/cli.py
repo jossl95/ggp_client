@@ -7,8 +7,8 @@ from pathlib import Path
 
 import httpx
 
-from . import db, filters, parse, processing, read
-from .client import LoginError, ggpClient
+from . import db, filters, processing, read
+from .client import ggpClient
 
 
 def positive(v):
@@ -17,36 +17,29 @@ def positive(v):
     return int(v)
 
 
-def add_access_url(ap):
-    ap.add_argument("--access-url", help="the emailed link; default: you are asked for it, hidden "
-                                         "(a flag ends up in your shell history)")
-
-
 def show(rows):
-    print(f"{'id':>4}  {'series':<7} {'wave':<9} {'cc':<3} {'ver':<5} {'size_mb':>8}  status")
+    print(f"{'id':>4}  {'series':<7} {'wave':<13} {'cc':<3} {'ver':<5} {'file':>5}  status")
     for r in rows:
         status = ("upcoming" if r["upcoming"] else "no file" if r["download_id"] is None
-                  else r["local_path"] or "not downloaded")
-        size = f"{r['size_mb']:.1f}" if r["size_mb"] is not None else "-"
-        print(f"{r['id']:>4}  {r['series']:<7} {r['wave'] or '-':<9} {r['country']:<3} "
-              f"{r['version'] or '-':<5} {size:>8}  {status}")
+                  else r["local_path"] or ("not downloaded" if r["sha256"] else "not in the API catalogue"))
+        print(f"{r['id']:>4}  {r['series']:<7} {r['wave'] or '-':<13} {r['country']:<3} "
+              f"{r['version'] or '-':<5} {r['download_id'] or '-':>5}  {status}")
     print(f"{len(rows)} rows")
 
 
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="ggp-client", description="Index and download GGP datasets.")
-    ap.add_argument("--data-dir", default="data", help="catalogue, session and log; downloads in download/raw, parquet in download/processed and download/consolidated")
+    ap.add_argument("--data-dir", default="data", help="catalogue and log; downloads in download/raw, parquet in download/processed and download/consolidated")
     sub = ap.add_subparsers(dest="cmd", required=True)
 
-    s = sub.add_parser("sync", help="index all datasets (Harmonized Histories and Additional Datasets need a login)")
-    s.add_argument("--dump", metavar="DIR", help="also save the raw HTML pages, for debugging the parser")
-    add_access_url(s)
+    s = sub.add_parser("sync", help="index all datasets from the API (with GGP_API_KEY: also what only your key "
+                                    "may see)")
+    s.add_argument("--dump", metavar="DIR", help="also save the API's answer, for debugging")
 
     filters.add_arguments(sub.add_parser("list", help="show indexed datasets"))
 
-    d = sub.add_parser("download", help="download and unpack datasets (needs the emailed access link)")
+    d = sub.add_parser("download", help="download, verify and unpack datasets (needs your API key in GGP_API_KEY)")
     filters.add_arguments(d)
-    add_access_url(d)
     d.add_argument("--concurrency", type=positive, default=3)
     d.add_argument("--ext", nargs="+", default=[], help="datafile types to keep: dta sav csv (default: all three); "
                                                          "FFS data is converted to dta and/or sav (default: dta)")
@@ -83,20 +76,18 @@ def main(argv=None):
 
     if a.cmd == "sync":
         async def run():
-            async with ggpClient(data, a.access_url) as p:
-                return await p.sync(a.dump)
+            async with ggpClient(data) as p:
+                return await p.sync(a.dump), p.api_key
         try:
-            found, failed = asyncio.run(run())
-        except (RuntimeError, httpx.HTTPError) as e:  # the catalogue page itself could not be fetched
+            (found, skipped), key = asyncio.run(run())
+        except (RuntimeError, httpx.HTTPError) as e:  # the API could not be reached, or refused the key
             sys.exit(f"sync failed: {e}")
         files = sum(len(v["files"]) for v in found.values())
         print(f"indexed {len(found)} datasets and {files} files in {data / 'catalogue.sqlite'}")
-        nolink = [k for k, v in found.items() if not v["files"] and not parse.parse_slug(k)["upcoming"]]
-        if nolink:
-            print(f"no download link found on {len(nolink)} pages: {', '.join(nolink)}\n"
-                  "if that is unexpected, rerun with --dump DIR to keep the raw pages for debugging")
-        for slug, err in failed.items():
-            print(f"failed: {slug}: {err}")
+        if not key:
+            print("no GGP_API_KEY set: this is the public catalogue; downloads of protected files need the key")
+        for name, why in skipped.items():
+            print(f"left out: {name}: {why}")
         return
 
     if a.cmd == "list":
@@ -121,17 +112,17 @@ def main(argv=None):
         return
 
     async def run():
-        async with ggpClient(data, a.access_url, a.concurrency, force=a.force, **filters.from_args(a)) as p:
+        async with ggpClient(data, concurrency=a.concurrency, force=a.force, **filters.from_args(a)) as p:
             if not p.rows:
                 sys.exit("nothing to download (run 'ggp-client sync' first, or loosen the filters)")
-            await p.login()
+            if not p.api_key:
+                print("no GGP_API_KEY set: protected files will fail (create a key on the portal, under your account)",
+                      file=sys.stderr)
             return await p.download(ext=a.ext, metadata=a.metadata)
     try:
         done, skipped, failed = asyncio.run(run())
     except ValueError as e:  # a filter value that is not in the catalogue
         sys.exit(str(e))
-    except LoginError as e:
-        sys.exit(f"login failed: {e}")
     print(f"downloaded {done}, skipped {skipped} already present, failed {len(failed)}")
     for slug, err in failed:
         print(f"failed: {slug}: {err}")

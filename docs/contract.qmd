@@ -8,8 +8,7 @@ implementations of one contract: a file written by one is read by the other. Thi
 ## What both write
 
 ```
-data/catalogue.sqlite                         the same schema (tables dataset and file)
-data/.session.json                            the login: [{name, value, domain, path}], mode 600
+data/catalogue.sqlite                         the same schema (tables dataset and file, file.sha256 included)
 data/download/raw/<series>/<wave>/<cc>/<stem>.<ext> datafiles named after the dataset (ggs2_w1_at_v1.1.dta),
                                              documents in <cc>/<stem>/; w2pilot is the folder w2/pilot
 data/download/processed/.../<file>.parquet    + <file>.meta.json
@@ -19,7 +18,12 @@ data/download/consolidated/<series>_<wave>.parquet  + .meta.json  (+ .dta)
 - Provenance columns: `ggp_project`, `ggp_round`, `ggp_series`, `ggp_wave`, `ggp_country`, `ggp_version`, `ggp_file`.
 - `meta.json`: `file_label`, `column_labels`, `value_labels` (codes as text; Stata's extended missing values `.a` are
   `"a"`), `missing_ranges`, `original_types`. Consolidated: `column_labels`, `value_labels`, `original_labels`.
-- The login is the only session file: the R package keeps a curl cookie jar next to it and rebuilds it from the JSON.
+- No session file: both read the API key from `GGP_API_KEY` (or an argument) and never write it anywhere.
+- The catalogue comes from `GET /api/v1/files`. The newest release of a `dataset_id` is the dataset (`ggs2-at-wave1`),
+  an older one is `<dataset_id>-v<version with ->` (`ggs2-at-wave1-v1-0`); versions compare as numbers. A file
+  without a download link pinned to its own `sha256`, or whose id or version is no safe folder name, is left out.
+- Downloads use the stored link, `/api/v1/files/<id>/download?sha256=<sha256>`, only when it has exactly that form
+  (the key goes to the GGP API only), and are checked against the SHA-256 before they are unpacked.
 
 ## Rules both follow
 
@@ -39,7 +43,7 @@ data/download/consolidated/<series>_<wave>.parquet  + .meta.json  (+ .dta)
 
 ## The shared test fixtures
 
-`tests/fixtures/` holds portal pages, an FFS dataset, a label case, and the results this package must produce for
+`tests/fixtures/` holds an API answer (`api/files.json`), an FFS dataset, a label case, and the results this package must produce for
 them (`expected/*.json`). The R package keeps a copy and tests against the same files; its CI compares the copy with
 this folder. After changing a rule on purpose, run `python tests/fixtures/regenerate.py`, review the diff, and update
 the R package.

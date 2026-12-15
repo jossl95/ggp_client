@@ -1,4 +1,4 @@
-"""SQLite catalogue: one row per dataset page (version), one row per download file."""
+"""SQLite catalogue: one row per dataset release (version), one row per download file."""
 import sqlite3
 from datetime import datetime, timezone
 
@@ -18,7 +18,8 @@ CREATE TABLE IF NOT EXISTS dataset (
 CREATE TABLE IF NOT EXISTS file (
   download_id INTEGER PRIMARY KEY,
   dataset_id INTEGER NOT NULL REFERENCES dataset(id),
-  label TEXT, size_mb REAL, url TEXT NOT NULL,
+  label TEXT, size_mb REAL, url TEXT NOT NULL,  -- url: the API's download link, pinned to sha256
+  sha256 TEXT,                              -- the file's checksum; NULL for a row an older version made
   local_path TEXT,                          -- folder the archive was unpacked into
   fetched TEXT,                             -- what was kept so far: datafile types plus "meta"
   downloaded_at TEXT
@@ -30,8 +31,10 @@ def connect(path):
     con = sqlite3.connect(path)
     con.row_factory = sqlite3.Row
     con.executescript(SCHEMA)
-    if "fetched" not in {r[1] for r in con.execute("PRAGMA table_info(file)")}:  # made by an older version
-        con.execute("ALTER TABLE file ADD COLUMN fetched TEXT")
+    have = {r[1] for r in con.execute("PRAGMA table_info(file)")}
+    for col in ("fetched", "sha256"):  # made by an older version
+        if col not in have:
+            con.execute(f"ALTER TABLE file ADD COLUMN {col} TEXT")
     return con
 
 
@@ -49,7 +52,7 @@ def upsert(con, slug, d):
         country=p["country"], country_name=d["country_name"], version=version,
         is_latest=int(p["version"] is None), upcoming=int(p["upcoming"]), title=d["title"],
         collected_from=d["collected_from"], collected_to=d["collected_to"],
-        colectica_url=d["colectica_url"], page_url=d.get("page_url") or parse.page_url(slug),
+        colectica_url=d["colectica_url"], page_url=d.get("page_url") or parse.BASE + parse.FILES_URL,
         rel_dir=rel_dir, stem=stem, synced_at=_now(),
     )
     cols = ", ".join(row)
@@ -59,12 +62,12 @@ def upsert(con, slug, d):
     ds_id = con.execute("SELECT id FROM dataset WHERE slug=?", (slug,)).fetchone()[0]
     for f in d["files"]:
         con.execute(
-            "INSERT INTO file(download_id, dataset_id, label, size_mb, url) VALUES(?,?,?,?,?) "
+            "INSERT INTO file(download_id, dataset_id, label, size_mb, url, sha256) VALUES(?,?,?,?,?,?) "
             "ON CONFLICT(download_id) DO UPDATE SET dataset_id=excluded.dataset_id, "
-            "label=excluded.label, size_mb=excluded.size_mb, url=excluded.url",
-            (f["download_id"], ds_id, f["label"], f["size_mb"], f["url"]),
+            "label=excluded.label, size_mb=excluded.size_mb, url=excluded.url, sha256=excluded.sha256",
+            (f["download_id"], ds_id, f["label"], f["size_mb"], f["url"], f.get("sha256")),
         )
-    if d["files"]:  # a link replaced on the page; a page with no link at all keeps its old rows
+    if d["files"]:  # a file replaced in the catalogue
         keep = [f["download_id"] for f in d["files"]]
         con.execute(f"DELETE FROM file WHERE dataset_id=? AND download_id NOT IN ({','.join('?' * len(keep))})",
                     (ds_id, *keep))
@@ -127,8 +130,8 @@ def select(con, project=None, round=None, wave=None, country=None, ids=None,
     if not all_versions:
         where.append("d.is_latest = 1")
     if downloadable:
-        where.append("f.url IS NOT NULL")
-    sql = ("SELECT d.*, f.download_id, f.label, f.size_mb, f.url, f.local_path, f.fetched, "
+        where.append("f.sha256 IS NOT NULL")  # a checksum-pinned link from the API
+    sql = ("SELECT d.*, f.download_id, f.label, f.size_mb, f.url, f.sha256, f.local_path, f.fetched, "
            "(SELECT COUNT(*) FROM file WHERE dataset_id = d.id) AS n_files "
            "FROM dataset d LEFT JOIN file f ON f.dataset_id = d.id")
     if where:

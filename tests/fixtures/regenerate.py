@@ -1,6 +1,6 @@
 """Write the shared fixtures of the Python and R packages: python tests/fixtures/regenerate.py
 
-The portal pages and FFS files come from the test module; the expected results are what this package produces. Both
+The API answer and FFS files come from the test module; the expected results are what this package produces. Both
 packages test against these files (the R package keeps a copy in tests/testthat/fixtures, checked by its CI), so a
 change of a rule shows up in both test suites. Review the diff of expected/ before committing it.
 """
@@ -24,24 +24,17 @@ def write(path, obj):
 
 
 def main():
-    pages = {"catalog": t.CATALOG, "ggs2-at-wave1": t.AT, "ggs2-at-wave1-v1-0": t.AT10, "ggs2-nl-wave1": t.NL,
-             "upcoming-ggs2-fr-wave1": t.FR, "ffs-us-thefamilyandfertilitysurvey": t.FFS, "form": t.FORM}
-    for name, html in pages.items():
-        (HERE / "portal").mkdir(exist_ok=True)
-        (HERE / "portal" / f"{name}.html").write_text(html, encoding="utf-8")
-
+    write("api/files.json", t.files())  # the API's answer: GET /api/v1/files
     slugs = ["ggs2-at-wave1", "ggs2-at-wave1-v1-0", "ggs2-se-wave1register", "upcoming-ggs2-fr-wave1",
-             "ffs-us-thefamilyandfertilitysurvey", "hh-harmonized-histories", "other-nkps", "weird"]
+             "ffs-us-thefamilyandfertilitysurvey", "hh-harmonized-histories", "other-nkps", "weird",
+             "teaching-xt-starter", "ggs2-cz-wave2pilot-v1-0-1"]
     parsed = {}
     for s in slugs:
         p = parse.parse_slug(s)
         rel_dir, stem = parse.naming(p, s, p["version"])
         parsed[s] = dict(p, rel_dir=rel_dir, stem=stem)
-    write("expected/parse.json", dict(
-        slugs=parsed,
-        catalog=parse.parse_catalog(t.CATALOG),
-        datasets={s: parse.parse_dataset(pages[s], s) for s in pages if s not in ("catalog", "form")},
-        access=parse.parse_access(t.FORM)))
+    found, skipped = parse.parse_files(t.files())
+    write("expected/parse.json", dict(slugs=parsed, files=dict(datasets=found, skipped=skipped)))
 
     case = []
     for name, var, values in [

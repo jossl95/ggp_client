@@ -1,7 +1,7 @@
 # ggp-client
 
-Download data from the [GGP data portal](https://www.ggp-i.org) (Generations and Gender Programme): GGS rounds 1
-and 2, FFS, Harmonized Histories and Additional Datasets. It indexes the portal, downloads and unpacks the files,
+Download data from the [GGP data API](https://www.ggp-i.org/api/v1/docs) (Generations and Gender Programme): GGS
+rounds 1 and 2, FFS and the teaching datasets. It indexes the catalogue, downloads, verifies and unpacks the files,
 converts them to parquet with their labels, and stacks the countries of each round and wave into one dataset.
 
 Documentation: **https://jossl95.github.io/ggp_client/** (source in [`docs/`](docs/), built with Quarto).
@@ -14,15 +14,21 @@ Python.
 
 ```bash
 pip install "git+https://github.com/jossl95/ggp_client"
-ggp-client sync                                  # index the portal into data/catalogue.sqlite
+ggp-client sync                                  # index the API's catalogue into data/catalogue.sqlite
 ggp-client list --project ggs --round 2          # what is there: one row per file (the same filters work everywhere)
 ```
 
-Downloading needs the access link the portal e-mails you. The first download asks you to paste it (the input is
-hidden), then the session is saved in `data/.session.json` and reused; syncing and downloading log in by themselves when
-needed. The link is valid for seven days, so it is only asked for: there is no environment variable for it, and it is
-never stored or logged. Treat it like a password: do not commit it or pass it on the command line, where it stays in
-your history.
+Downloading needs your personal API key: create one on the portal under your account
+([API keys](https://www.ggp-i.org/form/account/api-keys/)) and put it in the `GGP_API_KEY` environment variable,
+for example in `~/.zshrc` or `~/.bashrc`:
+
+```bash
+export GGP_API_KEY="..."   # your key; keep it private, never commit it
+```
+
+`sync` works without a key and lists the public catalogue. Every file is downloaded through its checksum-pinned
+link (`/api/v1/files/<id>/download?sha256=...`) and checked against that SHA-256, so a file that changed on the
+server fails instead of silently replacing your data. The key is never stored or logged.
 
 ## Use case: GGS-II in Stata format, consolidated to parquet
 
@@ -40,7 +46,6 @@ from ggp_client import ggpClient
 
 async def main():
     async with ggpClient(project="ggs", round=2) as p:
-        await p.login()
         await p.sync()
         await p.download(ext="dta")
         await p.preprocess()
@@ -113,8 +118,9 @@ df = read("data/download/consolidated/ggs-ii_w1.parquet")
 - **FFS** comes as fixed-width `.dat` with SPSS syntax (`.sps`) and frequency tables (`.tbl`), kept in
   `download/raw/ffs/<cc>/`. The download also converts it, with labels, to `download/processed/ffs/<cc>/converted_data.dta`
   (`--ext sav` for `.sav`). In SPSS you can run the `.sps` itself. One dataset by hand: `ggp-client convert AUSTRIA.SPS --ext dta`.
-- **Harmonized Histories and Additional Datasets** are listed only after login; `sync` logs in to index them
-  (`--project hh` or `--project other`).
+- **Versions**: the newest release of a dataset is the dataset itself (`ggs2-at-wave1`); older releases are
+  listed as `ggs2-at-wave1-v1-0` and selected with `--all-versions`. `catalogue.sqlite` keeps each file's download
+  link and `sha256`: save them with your analysis to document exactly which bytes you used.
 - **Filters** (`--project`, `--round`, `--wave`, `--country`, `--ids`, `--all-versions`) work for `list`,
   `download`, `preprocess` and `consolidate`. Run `list` first as a dry run.
 
@@ -123,9 +129,11 @@ df = read("data/download/consolidated/ggs-ii_w1.parquet")
 - Nothing is downloaded or written twice: existing files are kept. `--force` redoes everything, and replaces
   datafiles saved earlier under an uppercase name (`download --force`, then `preprocess --force`). A consolidated file
   is rebuilt by itself when its countries or input files change.
-- Every step is logged to `data/ggp_client.log`. The access link never is.
-- The login is shared with the R package: `data/.session.json` is read, and written after a login.
-- Three GGS-I files (Australia waves 1 and 2, Norway wave 1) give "404 Not Found" on the portal itself.
+- Every step is logged to `data/ggp_client.log`. The API key never is.
+- The API allows 60 downloads a minute; a download that hits the limit waits and is tried again.
+- A catalogue made by version 0.2 (from the portal's web pages) works on: run `sync` once to add the checksums.
+  `data/.session.json` from the old e-mailed login is no longer used and can be deleted.
+- Three GGS-I files (Australia waves 1 and 2, Norway wave 1) gave "404 Not Found" on the old portal itself.
 - GGS-II Belarus wave 1 comes in English and Russian: it is in the consolidated file twice. Filter on `ggp_file`.
 - Labelled Stata files are large (GGS-II wave 1: 3.3 GB, against 36 MB as parquet); `compress` in Stata helps.
   Text longer than 2,045 characters is cut in them.

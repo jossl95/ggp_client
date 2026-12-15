@@ -10,19 +10,23 @@ ggp-client needs Python 3.10 or later.
 pip install "git+https://github.com/jossl95/ggp_client"
 ```
 
-## Log in
+## API key
 
-Downloading needs the access link the portal emails you (request it on the portal's login page). The first
-download asks you to paste it; the input is hidden. The session is then saved in `data/.session.json` (readable
-only by you) and reused, so the link is needed once. ggp-client looks for a login in this order:
+Downloading needs your personal API key. Create one on the portal, under your account
+([API keys](https://www.ggp-i.org/form/account/api-keys/)), and set it as the environment variable `GGP_API_KEY`,
+for example in `~/.zshrc` or `~/.bashrc`:
 
-1. the saved session, if it still works;
-2. the `access_url` argument of `ggpClient`;
-3. otherwise it asks (input hidden). With no terminal to ask on (a scheduled job) it stops with a `LoginError`.
+```bash
+export GGP_API_KEY="..."
+```
+
+`ggpClient` reads it from there; `ggpClient(api_key=...)` overrides it. Without a key, `sync` still lists the public
+catalogue, and a download of a protected file fails with "A personal API key is required". A key the API does not
+accept stops `sync` with an `ApiKeyError`.
 
 ::: {.callout-warning}
-The access link works like a password and is valid for seven days. Do not commit it, and use the prompt rather
-than writing it into a script as `access_url`. ggp-client never writes it to its log.
+The API key works like a password. Keep it out of scripts and repositories: the environment variable is the place
+for it. ggp-client never writes it to its log or catalogue, and sends it to the GGP API only.
 :::
 
 ## A first script
@@ -33,9 +37,9 @@ from ggp_client import ggpClient
 
 async def main():
     async with ggpClient(project="ggs", round=2, country=["nl", "at"]) as p:
-        await p.sync()                  # index the portal into data/catalogue.sqlite
+        await p.sync()                  # index the API's catalogue into data/catalogue.sqlite
         for r in p.rows:                # the files the filters select
-            print(r["id"], r["series"], r["wave"], r["country"], r["version"], r["size_mb"])
+            print(r["id"], r["series"], r["wave"], r["country"], r["version"], r["url"])
         await p.download(ext="dta")     # Stata files only
         await p.preprocess()            # each data file to parquet + meta.json
         await p.consolidate()           # one dataset per round and wave
@@ -45,18 +49,20 @@ if __name__ == "__main__":  # needed: preprocessing runs in worker processes
 ```
 
 `ggpClient` is asynchronous: open it with `async with`, inside an `async def` that `asyncio.run` starts. Every step
-is logged, with time stamps, to `data/ggp_client.log`; `data_dir="elsewhere"` puts the catalogue, the session, the
+is logged, with time stamps, to `data/ggp_client.log`; `data_dir="elsewhere"` puts the catalogue, the
 log and the downloads somewhere else.
 
-## Index the portal
+## Index the catalogue
 
-`await p.sync()` reads the public dataset pages, then logs in to add the Harmonized Histories and Additional
-Datasets, which the portal lists only on the logged-in data access page. Without a login it indexes the rest and
-reports what it skipped. It returns `(found, failed)`.
+`await p.sync()` reads the API's file list (`/api/v1/files`) in one request: every release of every dataset,
+with its checksum-pinned download link. The newest release of a dataset is the dataset itself (`ggs2-at-wave1`),
+older ones get their version (`ggs2-at-wave1-v1-0`). Files the API lists without a download link (awaiting
+verification) are left out and reported. It returns `(found, skipped)`.
 
 The catalogue is a SQLite database, open as `p.con`. `p.rows` holds the files that match the client's filters,
 refreshed after `sync` and `download`; each row works like a dict, with `id`, `series`, `wave`, `country`,
-`version`, `size_mb`, `local_path` and the other catalogue columns.
+`version`, `url`, `sha256`, `local_path` and the other catalogue columns. A download is checked against
+`sha256`; save `url` with your analysis to pin exactly the file you used.
 
 ## Filters
 
@@ -65,9 +71,9 @@ and a value that is not in the catalogue raises a `ValueError` instead of select
 
 | argument | values |
 |---|---|
-| `project` | `"ggs"`, `"ffs"`, `"hh"` (Harmonized Histories), `"other"` (Additional Datasets), `"teaching"` |
+| `project` | `"ggs"`, `"ffs"`, `"teaching"` |
 | `round` | `1`, `2` (or `"i"`, `"ii"`) |
-| `wave` | `"w1"`, `"w2"`, `"w3"`, `"pilot"`, ...; for `hh` and `other` the dataset name, e.g. `"nkps"` |
+| `wave` | `"w1"`, `"w2"`, `"w3"`, `"pilot"`, ...; for `teaching` the level, e.g. `"starter"` |
 | `country` | two-letter codes: `"nl"`, `["nl", "at"]`, ... |
 | `ids` | catalogue id ranges: `[(3, 12), (20, 20)]` |
 | `all_versions` | `True`: also superseded versions (default: the latest only) |
@@ -87,8 +93,8 @@ async with ggpClient(project="ggs", round=2, force=True) as p:
     await p.download()                    # download again and overwrite
 ```
 
-Each call returns `(done, skipped, failed)`. Archives (zip, and 7z for most GGS-I wave 1 files and the Harmonized
-Histories) are unpacked into the country folder: each datafile is named after its dataset
+Each call returns `(done, skipped, failed)`. Archives (zip, and 7z for most GGS-I
+wave 1 files) are unpacked into the country folder: each datafile is named after its dataset
 (`download/raw/ggs-ii/w1/at/ggs2_w1_at_v1.1.dta`), and documents go into a folder of that name.
 Existing files are never overwritten, so your own changes survive; asking for more later (another `ext`,
 or `metadata=True`) adds the missing files. A download with no matching file is reported as failed and leaves

@@ -1,12 +1,12 @@
 """Pure parsing and naming helpers: no network, no database."""
 import re
-from datetime import datetime
-from urllib.parse import urljoin, urlparse
-
-from bs4 import BeautifulSoup
 
 BASE = "https://www.ggp-i.org"
-CATALOG_URL = f"{BASE}/data-catalog/"
+FILES_URL = "/api/v1/files"  # every file of every release; the key adds what only it may see
+# the catalogue's download_url: a file pinned to its SHA-256, so a changed file fails instead of being saved
+DOWNLOAD_PATH = re.compile(r"/api/v1/files/[0-9]+/download[?]sha256=([0-9a-f]{64})")
+SAFE_ID = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")  # API dataset ids become folder names: nothing else gets in
+SAFE_VERSION = re.compile(r"[0-9]+(?:\.[0-9]+)*")
 
 # slug key -> (project, round, series folder name)
 SERIES = {
@@ -15,21 +15,13 @@ SERIES = {
     "ffs": ("FFS", None, "FFS"),
 }
 NO_WAVE = {"thefamilyandfertilitysurvey"}  # FFS is one survey per country
-# sections listed only on the logged-in data access page (/form/), with no dataset page: heading -> slug key
-ACCESS_SECTIONS = {"Harmonized Histories": "hh", "Additional Datasets": "other"}
+NO_COUNTRY = {"hh", "other"}  # Harmonized Histories and Additional Datasets, as older versions named them
 
 # ggs2-at-wave1, ggs2-at-wave1-v1-0 (older version), upcoming-ggs2-fr-wave1
 SLUG_RE = re.compile(
     r"(?P<upcoming>upcoming-)?(?P<key>[a-z0-9]+)-(?P<cc>[a-z]{2})-"
-    r"(?P<wave>[a-z0-9]+?)(?:-v(?P<ver>\d+-\d+))?"
+    r"(?P<wave>[a-z0-9]+?)(?:-v(?P<ver>\d+(?:-\d+)*))?"
 )
-DOWNLOAD_HREF = re.compile(r"/form/download/(\d+)")
-SIZE_RE = re.compile(r"(.+?),\s*([\d.]+)\s*([KMG]B)\b", re.S)
-UNIT_MB = {"KB": 1 / 1024, "MB": 1, "GB": 1024}
-
-
-def page_url(slug):
-    return f"{BASE}/dataset/{slug}/"
 
 
 def many(v):
@@ -37,18 +29,9 @@ def many(v):
     return [] if v is None else [v] if isinstance(v, (str, int)) else list(v)
 
 
-def slug_from_href(href):
-    """Dataset slug from a link, or None. The strict charset keeps slugs safe as path parts."""
-    u = urlparse(href)
-    if u.netloc not in ("", "www.ggp-i.org", "ggp-i.org"):
-        return None
-    m = re.fullmatch(r"/dataset/([A-Za-z0-9_-]+)/?", u.path)
-    return m[1].lower() if m else None
-
-
 def parse_slug(slug):
     key, _, name = slug.partition("-")
-    if key in ACCESS_SECTIONS.values():  # hh-..., other-...: no country or wave, the name stands in for the wave
+    if key in NO_COUNTRY:  # hh-..., other-...: no country or wave, the name stands in for the wave
         return dict(key=key, project=key.upper(), round=None, series=key.upper(), country="",
                     wave=name, version=None, upcoming=False)
     m = SLUG_RE.fullmatch(slug)
@@ -80,105 +63,39 @@ def sort_key(slug):
     return (p["project"], p["round"] or 0, p["wave"], p["country"], slug)
 
 
-def parse_catalog(html):
-    """All dataset slugs linked from the catalogue page, in page order."""
-    slugs = {}
-    for a in BeautifulSoup(html, "html.parser").find_all("a", href=True):
-        s = slug_from_href(a["href"])
-        if s:
-            slugs[s] = None
-    return list(slugs)
+def _version_key(v):
+    return tuple(int(x) for x in (v or "0").split("."))
 
 
-def _field(text, label):
-    m = re.search(rf"(?m)^[ \t]*{label}:\s*([^\n]+)", text)
-    return m[1].strip() if m else None
+def parse_files(entries):
+    """The API's file list as datasets by slug, and the files left out: ({slug: dataset}, {file: reason}).
 
-
-def _date(s):
-    for fmt in ("%A, %B %d, %Y", "%B %d, %Y"):
-        try:
-            return datetime.strptime(s.strip(), fmt).date().isoformat()
-        except ValueError:
-            pass
-    return s.strip()
-
-
-def _downloads(soup):
-    files = {}
-    for a in soup.find_all("a", href=DOWNLOAD_HREF):
-        did = int(DOWNLOAD_HREF.search(a["href"])[1])
-        label = size = None
-        for el in a.parents:  # nearest ancestor that holds this one link plus a size
-            if len(el.find_all("a", href=DOWNLOAD_HREF)) > 1:
-                break
-            txt = " ".join(el.get_text(" ").split()).rsplit("Downloads:", 1)[-1]
-            m = SIZE_RE.search(txt)
-            if m:
-                label = m[1].strip() if len(m[1].strip()) <= 200 else None
-                size = round(float(m[2]) * UNIT_MB[m[3]], 2)
-                break
-        files[did] = dict(download_id=did, url=urljoin(BASE, a["href"]), label=label, size_mb=size)
-    return list(files.values())
-
-
-def parse_dataset(html, slug):
-    soup = BeautifulSoup(html, "html.parser")
-    text = soup.get_text("\n")
-    h1 = soup.find("h1")
-    title = " ".join(h1.get_text().split()) if h1 else None
-
-    v = re.match(r"\d+(?:\.\d+)*", _field(text, "Version") or "")
-    version = v[0] if v else None
-    if not version and title:
-        t = re.search(r"\bv(\d+(?:\.\d+)+)\s*$", title)
-        version = t[1] if t else None
-
-    dates = re.split(r"\s+-\s+", _field(text, "Data Collection Date") or "")
-    links = soup.find_all("a", href=re.compile(r"colectica\.org/item", re.I))
-    colectica = next((a["href"] for a in links if "explore" in a.get_text().lower()),
-                     links[0]["href"] if links else None)
-
-    base = re.sub(r"-v\d+-\d+$", "", slug)  # other versions of the same dataset
-    others = {s for a in soup.find_all("a", href=True)
-              if (s := slug_from_href(a["href"])) and s != slug
-              and re.fullmatch(re.escape(base) + r"(-v\d+-\d+)?", s)}
-
-    return dict(
-        title=title,
-        country_name=re.split(r"\s+[–-]\s+", title, maxsplit=1)[0] if title else None,
-        version=version,
-        collected_from=_date(dates[0]) if dates[0] else None,
-        collected_to=_date(dates[1]) if len(dates) > 1 else None,
-        colectica_url=colectica,
-        files=_downloads(soup),
-        other_versions=sorted(others),
-    )
-
-
-def parse_access(html):
-    """Datasets listed only on the logged-in data access page, by slug: one per heading, one file per row.
-
-    These sections are hidden behind a "Show N datasets" button, but the rows are in the HTML.
-    Each list appears twice (all, then split in columns), so rows are merged by download id.
+    A dataset id (ggs2-at-wave1) lists every release. The newest is the dataset itself, an older one gets
+    -v<version> (ggs2-at-wave1-v1-0), as the portal names its pages. Files of one release are one dataset with
+    several files. A file without a checksum-pinned download_url (awaiting verification) is left out, and so is one
+    whose id or version could not be a folder name.
     """
+    ok, skipped = [], {}
+    for e in entries:
+        name = f"{e.get('dataset_id')} {e.get('version') or ''} (file {e.get('id')})".replace("  ", " ")
+        m = DOWNLOAD_PATH.fullmatch(e.get("download_url") or "")
+        if not m or m[1] != e.get("sha256"):
+            skipped[name] = "no checksum-pinned download link yet (awaiting verification)"
+        elif not SAFE_ID.fullmatch(e["dataset_id"] or "") or not SAFE_VERSION.fullmatch(e["version"] or "0"):
+            skipped[name] = "dataset id or version is not a safe folder name"
+        else:
+            ok.append(e)
+    newest = {}
+    for e in ok:
+        newest[e["dataset_id"]] = max(newest.get(e["dataset_id"], ()), _version_key(e["version"]))
     found = {}
-    for h2 in BeautifulSoup(html, "html.parser").find_all("h2"):
-        key = ACCESS_SECTIONS.get(" ".join(h2.get_text().split()))
-        if not key:
-            continue
-        for h3 in (h2.find_parent("section") or h2.parent).find_all("h3"):
-            title = " ".join(h3.get_text().split())
-            slug = f"{key}-" + re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-")
-            d = found.setdefault(slug, dict(
-                title=title, country_name=None, version=None, collected_from=None, collected_to=None,
-                colectica_url=None, page_url=f"{BASE}/form/", files={}, other_versions=[]))
-            for li in h3.find_next("ul").find_all("li"):
-                a = li.find("a", href=DOWNLOAD_HREF)
-                if a:
-                    did = int(DOWNLOAD_HREF.search(a["href"])[1])
-                    label = " ".join(li.div.get_text().split()) if li.div else None
-                    d["files"][did] = dict(download_id=did, url=urljoin(BASE, a["href"]), label=label, size_mb=None)
-    for d in found.values():
-        d["files"] = list(d["files"].values())
-    return found
+    for e in sorted(ok, key=lambda e: e["id"]):
+        ds, version = e["dataset_id"], e["version"] or None
+        slug = ds if _version_key(version) == newest[ds] else f"{ds}-v{(version or '0').replace('.', '-')}"
+        release = "latest" if slug == ds else f"v{version}"
+        d = found.setdefault(slug, dict(title=None, country_name=None, version=version, collected_from=None,
+                                        collected_to=None, colectica_url=None, files=[],
+                                        page_url=f"{BASE}/api/v1/datasets/{ds}/{release}"))
+        d["files"].append(dict(download_id=e["id"], url=BASE + e["download_url"], label=e["filename"],
+                               size_mb=None, sha256=e["sha256"]))
+    return found, skipped
