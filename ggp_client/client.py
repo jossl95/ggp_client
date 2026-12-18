@@ -97,7 +97,7 @@ class ggpClient:
     """
     data_dir: str | Path = "data"
     api_key: str | None = field(default=None, repr=False)  # secret: never logged, stored or put in errors
-    concurrency: int = 8
+    concurrency: int = 3
     force: bool = False
     auto_sync: bool = True
     transport: object = field(default=None, repr=False)
@@ -358,6 +358,8 @@ class ggpClient:
                         problem = "checksum mismatch"
             except httpx.TransportError as e:
                 problem = type(e).__name__
+            except OSError as e:  # writing the .part file: a cloud-synced folder (OneDrive) can stall, Errno 60
+                problem = str(e)
             if attempt == RETRIES:
                 raise RuntimeError(f"download failed: {problem}, {RETRIES} attempts")
             log.warning("%s: %s, attempt %d of %d", r["slug"], problem, attempt, RETRIES)

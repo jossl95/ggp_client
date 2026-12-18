@@ -633,3 +633,21 @@ def test_download_is_tried_again_until_the_checksum_matches(tmp_path, monkeypatc
         if req.url.path == "/api/v1/files/95/download" else handler(req)
     done, _, failed = asyncio.run(go(changed, tmp_path / "c"))
     assert len(calls) == 1 and "HTTP 409: The file has changed. (the file changed since the last sync: run sync)" in failed[0][1]
+
+
+def test_a_disk_error_while_downloading_is_tried_again(tmp_path, monkeypatch):
+    opened = []
+
+    def stalling_open(path, *a, **kw):  # a cloud-synced folder that times out once
+        opened.append(path)
+        if len(opened) == 1:
+            raise TimeoutError(60, "Operation timed out")
+        return open(path, *a, **kw)
+
+    monkeypatch.setattr(client, "open", stalling_open, raising=False)
+
+    async def go():
+        async with ggpClient(tmp_path, KEY, transport=httpx.MockTransport(handler)) as p:
+            return await p.download(country="at", ext="dta")
+
+    assert asyncio.run(go())[:3:2] == (1, []) and len(opened) == 2  # done on the second try, no failures
