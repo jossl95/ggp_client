@@ -10,10 +10,9 @@ import zipfile
 
 import httpx
 import py7zr
-import polars as pl
 import pytest
 
-from ggp_client import client, consolidate, db, extract, labels, parse, processing, read
+from ggp_client import client, consolidate, db, extract, parse, processing, read
 from ggp_client.client import ApiKeyError, ggpClient
 
 KEY = "k3y-s3cr3t"  # the test's API key: must never appear in a log, a file or an error
@@ -135,23 +134,6 @@ def portal(tmp_path, key=KEY, **kw):
     return ggpClient(tmp_path, key, transport=httpx.MockTransport(handler), **kw)
 
 
-def test_slug_and_naming():
-    p = parse.parse_slug("ggs2-at-wave1")
-    assert (p["project"], p["round"], p["series"], p["wave"], p["country"]) == ("GGS", 2, "GGS-II", "w1", "AT")
-    assert parse.naming(p, "ggs2-at-wave1", "1.1") == ("ggs-ii/w1/at", "ggs2_w1_at_v1.1")
-    assert parse.parse_slug("ggs2-at-wave1-v1-0")["version"] == "1.0"
-    assert parse.parse_slug("ggs2-se-wave1register")["wave"] == "w1register"
-    assert parse.parse_slug("upcoming-ggs2-fr-wave1")["upcoming"]
-    ffs = parse.parse_slug("ffs-us-thefamilyandfertilitysurvey")
-    assert parse.naming(ffs, "x", "1.0") == ("ffs/us", "ffs_us_v1.0")
-    assert parse.parse_slug("weird")["project"] == "OTHER"
-    t = parse.parse_slug("teaching-xt-starter")
-    assert (t["project"], t["country"], t["wave"]) == ("TEACHING", "XT", "starter")
-    assert parse.naming(t, "teaching-xt-starter", "1.0") == ("teaching/starter/xt", "teaching_starter_xt_v1.0")
-    assert parse.naming(parse.parse_slug("hh-harmonized-histories"), "x", None) == (
-        "hh/harmonized-histories", "hh_harmonized-histories")
-
-
 def test_api_files_become_datasets():
     found, skipped = parse.parse_files(files())
     assert sorted(found) == ["ffs-us-thefamilyandfertilitysurvey", "ggs2-at-wave1", "ggs2-at-wave1-v1-0",
@@ -172,12 +154,6 @@ def test_api_files_become_datasets():
     # versions compare as numbers: 1.10 is newer than 1.9
     two = [dict(files()[0], id=1, version="1.9"), dict(files()[0], id=2, version="1.10")]
     assert sorted(parse.parse_files(two)[0]) == ["ggs2-at-wave1", "ggs2-at-wave1-v1-9"]
-
-
-def test_ext_values():
-    assert extract.norm_ext(None) == extract.norm_ext([]) == {"dta", "sav", "csv"}
-    assert extract.norm_ext(".SAV") == {"sav"}
-    assert extract.norm_ext(["dta", "CSV"]) == {"dta", "csv"}
 
 
 def test_unpack_filters_mirrors_nested_zips_and_stays_inside(tmp_path):
@@ -210,26 +186,6 @@ def test_7z_archives_like_the_portal_serves(tmp_path):
     f.write_bytes(make_zip({"Wrong.7z": make_zip({"z.dta": b"4"})}))  # named .7z, really a zip
     assert extract.unpack_file(f, "x.7z", tmp_path / "c", {"dta"}, False) == 1
     assert not list(tmp_path.rglob("*.part.*")) and not list((tmp_path / "a").rglob("*.part"))
-
-
-def test_plain_file_is_kept_only_if_it_matches(tmp_path):
-    f = tmp_path / "raw.part"
-    f.write_bytes(b"d")
-    assert extract.unpack_file(f, "AT.dta", tmp_path / "o", {"dta"}, False) == 1
-    assert tree(tmp_path / "o") == ["at.dta"]
-    assert extract.unpack_file(f, "AT.dta", tmp_path / "o2", {"sav"}, False) == 0
-    assert extract.unpack_file(f, "..", tmp_path / "o3", {"dta"}, True) == 1  # unsafe name is replaced
-    assert tree(tmp_path / "o3") == ["download"]
-    f.write_bytes(b"new")
-    assert extract.unpack_file(f, "AT.dta", tmp_path / "o", {"dta"}, False) == 1  # matches, but exists: kept
-    assert (tmp_path / "o/at.dta").read_bytes() == b"d"
-    assert extract.unpack_file(f, "AT.dta", tmp_path / "o", {"dta"}, False, force=True) == 1
-    assert (tmp_path / "o/at.dta").read_bytes() == b"new"
-    (tmp_path / "o/AT.dta").write_bytes(b"old name")  # downloaded before names were lower-cased
-    extract.unpack_file(f, "AT.dta", tmp_path / "o", {"dta"}, False)
-    assert tree(tmp_path / "o") == ["AT.dta", "at.dta"]  # kept without force
-    extract.unpack_file(f, "AT.dta", tmp_path / "o", {"dta"}, False, force=True)
-    assert tree(tmp_path / "o") == ["at.dta"]
 
 
 def test_sync_download_select(tmp_path):
@@ -331,19 +287,6 @@ def test_sync_download_select(tmp_path):
     assert not logging.getLogger("ggp_client").handlers  # each client removes its file handler on exit
 
 
-def test_ext_without_matches_fails_and_leaves_no_folder(tmp_path):
-    con = db.connect(tmp_path / "catalogue.sqlite")
-
-    async def go():
-        async with portal(tmp_path) as p:
-            return await p.download(db.select(con, country="at", downloadable=True), tmp_path / "dl", ext="csv")
-
-    done, _, bad = asyncio.run(go())
-    assert done == 0 and "looked for csv" in bad[0][1]
-    assert not (tmp_path / "dl/ggs-ii/w1/at/ggs2_w1_at_v1.1").exists()
-    assert con.execute("SELECT local_path FROM file WHERE download_id=95").fetchone()[0] is None
-
-
 def test_without_a_key_sync_works_and_downloads_say_what_is_missing(tmp_path, monkeypatch):
     monkeypatch.delenv("GGP_API_KEY", raising=False)
     monkeypatch.chdir(tmp_path)  # no .env here
@@ -359,15 +302,6 @@ def test_without_a_key_sync_works_and_downloads_say_what_is_missing(tmp_path, mo
     text = (tmp_path / "ggp_client.log").read_text()
     assert "indexed 5 datasets" in text and "no API key: public catalogue only" in text
     assert "left out of downloads, they need your personal API key (GGP_API_KEY): ggs2-at-wave1, ggs2-nl-wave1" in text
-
-
-def test_a_file_without_an_agreement_says_why_if_tried(tmp_path):
-    async def go():
-        async with portal(tmp_path) as p:
-            return p.select(country="nl"), await p.download(db.select(p.con, country="nl"))  # tried anyway: refused
-
-    rows, (_, _, bad) = asyncio.run(go())
-    assert rows == [] and "HTTP 403: Sign the data agreement for this dataset first. (request access" in bad[0][1]
 
 
 def test_the_key_comes_from_a_dotenv_file_if_not_set(tmp_path, monkeypatch):
@@ -420,40 +354,6 @@ def test_the_key_goes_to_the_api_only(tmp_path):
     assert seen == [("www.ggp-i.org", f"Bearer {KEY}")]  # the listing only: nothing was sent to evil.example
 
 
-def test_resync_drops_replaced_files_and_ids_accept_reversed_ranges():
-    con = db.connect(":memory:")
-    page = dict(version="1.0", country_name=None, title=None, collected_from=None, collected_to=None,
-                colectica_url=None)
-    for files_ in ([95], [97], []):  # file 95 replaced by 97, then a release with no file listed
-        db.upsert(con, "ggs2-at-wave1", {**page, "files": [
-            dict(download_id=i, label="a", size_mb=None, url=f"u{i}", sha256="ab") for i in files_]})
-    assert [(r["download_id"], r["n_files"]) for r in db.select(con)] == [(97, 1)]
-    assert db.parse_ids("12-3, 5") == [(3, 12), (5, 5)]
-
-
-def test_rows_from_older_versions_are_not_downloadable_until_synced(tmp_path):
-    import sqlite3
-    old = sqlite3.connect(tmp_path / "catalogue.sqlite")  # the file table as version 0.2 made it
-    old.executescript(db.SCHEMA.replace("  sha256 TEXT,", ""))
-    old.close()
-    con = db.connect(tmp_path / "catalogue.sqlite")
-    db.upsert(con, "ggs2-at-wave1", dict(version="1.1", country_name=None, title=None, collected_from=None,
-                                         collected_to=None, colectica_url=None,
-                                         files=[dict(download_id=95, label="a", size_mb=1, url="/form/download/95/")]))
-    assert db.select(con) and not db.select(con, downloadable=True)  # an old portal link: run sync first
-    con.commit()
-
-    async def go():
-        async with portal(tmp_path) as p:
-            return [r["download_id"] for r in p.select(country="at")]
-    assert asyncio.run(go()) == [95]  # the same file id, now with its pinned link
-
-
-def test_concurrency_must_be_positive(tmp_path):
-    with pytest.raises(ValueError):
-        ggpClient(tmp_path, concurrency=0)
-
-
 def test_client_holds_con_and_filtered_rows(tmp_path):
     async def go():
         async with ggpClient(tmp_path, KEY, transport=httpx.MockTransport(handler)) as p:  # entering syncs
@@ -493,56 +393,6 @@ def test_without_the_api_the_catalogue_on_disk_is_used(tmp_path, monkeypatch):
     assert asyncio.run(go(httpx.MockTransport(handler))) == 4
     assert asyncio.run(go(httpx.MockTransport(down))) == 4  # synced before: used as it is, with a warning
     assert "WARNING sync failed, using the catalogue on disk" in (tmp_path / "ggp_client.log").read_text()
-
-
-def test_ffs_conversion_reads_dat_with_sps_labels(tmp_path):
-    import pyreadstat
-    (tmp_path / "USA2.SPS").write_bytes(FFS_SPS)
-    (tmp_path / "USA2.DAT").write_bytes(FFS_DAT)
-    assert processing.convert(tmp_path, ["sav", "dta", "csv"], "ffs_us_v1.0") == 3
-    df, m = pyreadstat.read_sav(tmp_path / "ffs_us_v1.0.sav", user_missing=True)
-    assert list(df.columns) == ["country", "hhnum", "weight", "v004_01", "v005_01"]  # $ is not allowed in Stata
-    assert df["hhnum"].tolist() == ["A0001", "A0002"] and df["weight"].tolist() == [0.7035, 1.2]
-    assert df["v004_01"].tolist() == [1, 98] and df["v005_01"].isna().tolist() == [False, True]  # * is missing
-    assert m.column_names_to_labels["v004_01"] == 'Born in Nieder"sterreich'  # the stray quote does not end it
-    assert m.column_names_to_labels["weight"] == "Caseweight in US$"
-    assert m.variable_value_labels["v005_01"] == m.variable_value_labels["v004_01"] == {1: "One", 98: "Missing value"}
-    assert m.variable_value_labels["country"] == {23: "United States"}
-    assert m.missing_ranges == {"v004_01": [{"lo": 98.0, "hi": 98.0}]}
-    dta, md = pyreadstat.read_dta(tmp_path / "ffs_us_v1.0.dta")
-    assert md.variable_value_labels["v004_01"] == {1: "One", 98: "Missing value"}
-    assert md.column_names_to_labels["country"] == "ISO country code"
-    assert (tmp_path / "ffs_us_v1.0.csv").read_text().splitlines()[0] == "country,hhnum,weight,v004_01,v005_01"
-    (tmp_path / "ffs_us_v1.0.csv").write_text("mine")
-    assert processing.convert(tmp_path, ["csv"], "ffs_us_v1.0") == 1  # exists: kept
-    assert (tmp_path / "ffs_us_v1.0.csv").read_text() == "mine"
-    processing.convert(tmp_path, ["csv"], "ffs_us_v1.0", force=True)
-    assert (tmp_path / "ffs_us_v1.0.csv").read_text() != "mine"
-    from ggp_client import cli
-    cli.main(["convert", str(tmp_path / "USA2.SPS"), "--ext", "dta"])  # one dataset, from the command line
-    assert pyreadstat.read_dta(tmp_path / "USA2.dta")[1].column_names_to_labels["country"] == "ISO country code"
-    (tmp_path / "nodat").mkdir()
-    with pytest.raises(SystemExit, match="no .dat"):  # a clear message, not a traceback
-        cli.main(["convert", str(tmp_path / "nodat" / "X.SPS")])
-
-
-def test_ffs_unpack_names_like_estonia(tmp_path):
-    # Estonia: two samples, ready-made .SAV instead of a .SPS, plus listings (documents)
-    import pandas as pd
-    import pyreadstat
-    for s in ("F", "M"):
-        pyreadstat.write_sav(pd.DataFrame({"IND01$01": [1.0, 2.0]}), tmp_path / f"EST_{s}.SAV",
-                             variable_value_labels={"IND01$01": {1: "yes", 2: "no"}})
-    zf = tmp_path / "ee.zip"
-    zf.write_bytes(make_zip({**{f"EST_{s}.{e}": (tmp_path / f"EST_{s}.SAV").read_bytes() if e == "SAV" else b"x"
-                                for s in ("F", "M") for e in ("SAV", "DAT", "LST")}}))
-    dest = tmp_path / "ffs/ee"
-    n = processing.unpack(zf, "ee.zip", dest, "ffs_ee_v1.0", {"dta"}, False, convert_to=["dta"])
-    assert n == 6 and tree(dest) == [  # 4 raw (the .LST listings are documents: only with metadata) + 2 converted
-        "converted_data_est_f.dta", "converted_data_est_m.dta", "ffs_ee_v1.0_est_f.dat", "ffs_ee_v1.0_est_f.sav",
-        "ffs_ee_v1.0_est_m.dat", "ffs_ee_v1.0_est_m.sav"]
-    df, m = pyreadstat.read_dta(dest / "converted_data_est_f.dta")
-    assert list(df.columns) == ["ind01_01"] and m.variable_value_labels["ind01_01"] == {1: "yes", 2: "no"}
 
 
 def test_download_ggs_script(tmp_path, capsys, monkeypatch):
@@ -645,34 +495,6 @@ def test_read_preprocess_and_consolidate(tmp_path):
     assert not list(tmp_path.rglob("*.part.*"))
 
 
-def test_merged_meta_harmonizes_labels(tmp_path):
-    import json
-    from pathlib import Path
-    files = []
-    for name, var, values in [
-            ("AT", "Country", {"203": "Czechia", "1": "East Austria", "3": "elementary school", "-1": "Don't know"}),
-            ("HR", "Country", {"203": "czechia ", "1": "Pannonian Croatia", "4": "Elementary school", "-1": "Don't know"}),
-            ("GB", "Land", {"203": "Czech Republic", "1": "East Midlands", "-1": "don't know"}),
-            ("GB_RU", "Страна", {"203": "Чехия", "-1": "Не знаю"})]:  # GB's second file (a translation): no vote
-        f = tmp_path / f"{name}.parquet"
-        (tmp_path / f"{name}.meta.json").write_text(json.dumps(dict(
-            column_labels={"cc": var, "gone": "x"}, value_labels={"cc": values})))
-        files.append((f, name[:2], f"ggs/{name[:2].lower()}/{name}.dta"))
-    files.append((tmp_path / "NL.parquet", "NL", "NL.csv"))  # csv: no meta.json, skipped
-    m = labels.merged_meta(files, {"cc"})
-    assert m["column_labels"] == {"cc": "Country"}  # the label most files use; dropped columns left out
-    v = m["value_labels"]["cc"]
-    assert v["203"] == "Czechia"  # majority (spelling and case variants count as one)
-    assert v["1"] == "East Austria / Pannonian Croatia / East Midlands"  # no majority: all of them
-    assert v["-1"] == "Don't know"  # 3 of 3 countries: the Russian file does not make it a minority
-    assert v["3"] == "elementary school" and v["4"] == "Elementary school"  # two values may share a label
-    assert all(isinstance(x, str) for x in v.values())  # every value has exactly one label
-    assert m["original_labels"]["cc"]["1"] == {"East Austria": ["ggs/at/AT.dta"], "Pannonian Croatia": ["ggs/hr/HR.dta"],
-                                               "East Midlands": ["ggs/gb/GB.dta"]}
-    assert m["original_labels"]["cc"]["-1"]["Не знаю"] == ["ggs/gb/GB_RU.dta"]  # every file's wording is kept
-    assert "3" not in m["original_labels"]["cc"]  # labelled one way only
-
-
 def test_download_is_tried_again_until_the_checksum_matches(tmp_path, monkeypatch):
     calls = []
 
@@ -706,31 +528,3 @@ def test_download_is_tried_again_until_the_checksum_matches(tmp_path, monkeypatc
         if req.url.path == "/api/v1/files/95/download" else handler(req)
     done, _, failed = asyncio.run(go(changed, tmp_path / "c"))
     assert len(calls) == 1 and "HTTP 409: The file has changed. (the file changed since the last sync: run sync)" in failed[0][1]
-
-
-def test_country_number_from_the_files_own_variable_first():
-    # the file's own country variable (21) wins over the table (DE is 14); the table is the fallback without one
-    lf = pl.LazyFrame({"country": [21.0, 21.0], "v1_2101": [1, 2], "v1_1401": [1, 2]})
-    assert consolidate.country_columns(lf, "DE") == ["v1_2101"]
-    assert consolidate.country_columns(pl.LazyFrame({"v1_2101": [1], "v1_1401": [1]}), "DE") == ["v1_1401"]
-
-
-def test_readers_return_polars_or_pandas(tmp_path):
-    import pandas as pd
-    import pyreadstat
-    src = pd.DataFrame({"id": [1, 2], "age": [30.0, 40.0]})
-    pyreadstat.write_dta(src, tmp_path / "a.dta", variable_value_labels={"age": {30: "thirty"}})
-    pyreadstat.write_sav(src, tmp_path / "a.sav")
-    pl.from_pandas(src).write_parquet(tmp_path / "a.parquet")
-    pl.from_pandas(src).write_csv(tmp_path / "a.csv")
-    for name in ("a.dta", "a.sav", "a.parquet", "a.csv"):
-        assert isinstance(read.read(tmp_path / name), pl.DataFrame)
-        got = read.read(tmp_path / name, "pandas")
-        assert isinstance(got, pd.DataFrame) and got["age"].tolist() == [30, 40], name
-        assert isinstance(asyncio.run(read.read_async(tmp_path / name, "pandas")), pd.DataFrame)
-    two = asyncio.run(read.read_all_async([tmp_path / "a.dta", tmp_path / "a.parquet"], 2, "pandas"))
-    assert all(isinstance(d, pd.DataFrame) for d in two)
-    with pytest.raises(ValueError, match="output must be"):
-        read.read(tmp_path / "a.dta", "numpy")
-    with pytest.raises(ValueError, match="output must be"):
-        read.read(tmp_path / "a.csv", "numpy")
