@@ -75,6 +75,16 @@ def upsert(con, slug, d):
                     (ds_id, *keep))
 
 
+def prune(con, slugs):
+    """Remove datasets and files absent from the current API catalogue."""
+    if not slugs:
+        raise ValueError("refusing to empty the catalogue")
+    marks = ",".join("?" * len(slugs))
+    con.execute(f"DELETE FROM file WHERE dataset_id IN "
+                f"(SELECT id FROM dataset WHERE slug NOT IN ({marks}))", slugs)
+    con.execute(f"DELETE FROM dataset WHERE slug NOT IN ({marks})", slugs)
+
+
 def mark_downloaded(con, download_id, rel_path, kept):
     """Record the folder and what is in it: `kept` (datafile types, "raw", "meta")."""
     con.execute("UPDATE file SET local_path=?, fetched=?, downloaded_at=? WHERE download_id=?",

@@ -59,7 +59,8 @@ Opening the client calls `await p.sync()`, which reads the API's file list (`/ap
 release of every dataset,
 with its checksum-pinned download link. The newest release of a dataset is the dataset itself (`ggs2-at-wave1`),
 older ones get their version (`ggs2-at-wave1-v1-0`). Files the API lists without a download link (awaiting
-verification) are left out and reported. If the API cannot be reached, the catalogue on disk is used, with a
+verification) are left out and reported. A successful sync removes entries no longer returned by the API but leaves
+downloaded files on disk. If the API cannot be reached, the catalogue on disk is used, with a
 warning; a key the API refuses raises `ApiKeyError`. Call `await p.sync()` yourself to refresh it later.
 
 The catalogue is a SQLite database, open as `p.con`. `p.select(...)` returns the files that filters select;

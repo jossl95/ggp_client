@@ -1,5 +1,7 @@
 """Async access to the GGP data API: sync the catalogue, download, verify and unpack files."""
 import asyncio
+import contextvars
+import functools
 import hashlib
 import json
 import logging
@@ -7,6 +9,7 @@ import os
 import re
 from dataclasses import dataclass, field
 from email.message import Message
+from importlib.metadata import version
 from pathlib import Path
 
 import httpx
@@ -19,6 +22,18 @@ LOG_FORMAT = "%(asctime)s %(levelname)s %(message)s"
 RETRIES = 3  # attempts per request
 RETRY_WAIT = 2.0  # seconds before the second attempt, doubled each time
 MAX_WAIT = 60.0  # longest wait a Retry-After header may ask for (the API allows 60 downloads a minute)
+ACTIVE_LOG = contextvars.ContextVar("ggp_client_active_log", default=None)
+
+
+def _logged(method):
+    @functools.wraps(method)
+    async def wrapped(self, *args, **kwargs):
+        token = ACTIVE_LOG.set(self._log_id)
+        try:
+            return await method(self, *args, **kwargs)
+        finally:
+            ACTIVE_LOG.reset(token)
+    return wrapped
 
 
 class ApiKeyError(RuntimeError):
@@ -99,13 +114,15 @@ class ggpClient:
         self.con = db.connect(self.dir / "catalogue.sqlite")
         self.filters = None  # the last choice of files, as keyword arguments of db.select; None: none yet
         self.sem = asyncio.Semaphore(self.concurrency)
-        headers = {"User-Agent": "ggp-client/0.4"}
+        headers = {"User-Agent": f"ggp-client/{version('ggp-client')}"}
         if self.api_key:  # httpx drops it on a redirect to another site
             headers["Authorization"] = "Bearer " + self.api_key
         self.client = httpx.AsyncClient(base_url=parse.BASE, follow_redirects=True, timeout=60,
                                         transport=self.transport, headers=headers)
         self._log_file = logging.FileHandler(self.dir / "ggp_client.log", encoding="utf-8")
         self._log_file.setFormatter(logging.Formatter(LOG_FORMAT))
+        self._log_id = object()
+        self._log_file.addFilter(lambda record: ACTIVE_LOG.get() is self._log_id)
         log.addHandler(self._log_file)
         if log.level == logging.NOTSET:  # INFO by default; a level you set yourself is kept
             log.setLevel(logging.INFO)
@@ -148,6 +165,7 @@ class ggpClient:
                         "they need your personal API key (GGP_API_KEY)",
                         ", ".join(blocked[:10]), f" and {len(blocked) - 10} more" if len(blocked) > 10 else "")
 
+    @_logged
     async def __aenter__(self):
         if not self.auto_sync:
             return self
@@ -161,9 +179,14 @@ class ggpClient:
         return self
 
     async def __aexit__(self, *exc):
-        await self.client.aclose()
-        log.removeHandler(self._log_file)
-        self._log_file.close()
+        try:
+            await self.client.aclose()
+        finally:
+            try:
+                self.con.close()
+            finally:
+                log.removeHandler(self._log_file)
+                self._log_file.close()
 
     async def _json(self, url):
         for attempt in range(1, RETRIES + 1):
@@ -186,6 +209,7 @@ class ggpClient:
                 await asyncio.sleep(wait)
         raise RuntimeError(f"giving up on {url}: {problem}")
 
+    @_logged
     async def sync(self, dump=None):
         """Index the catalogue from the API. Returns ({slug: dataset}, {file: why it was left out}).
 
@@ -197,16 +221,21 @@ class ggpClient:
             Path(dump).mkdir(parents=True, exist_ok=True)
             (Path(dump) / "files.json").write_text(json.dumps(entries, indent=1), encoding="utf-8")
         found, skipped = parse.parse_files(entries)
+        if not found:
+            raise RuntimeError("the API returned no usable datasets; catalogue not changed")
         for name, why in skipped.items():
             log.warning("sync: %s left out: %s", name, why)
-        for slug in sorted(found, key=lambda s: parse.sort_key(s, found[s])):  # a fresh db numbers datasets in this order
-            db.upsert(self.con, slug, found[slug])
-        self.con.commit()
+        slugs = sorted(found, key=lambda s: parse.sort_key(s, found[s]))
+        with self.con:
+            for slug in slugs:  # a fresh db numbers datasets in this order
+                db.upsert(self.con, slug, found[slug])
+            db.prune(self.con, slugs)
         log.info("sync: indexed %d datasets (%d files), %d files left out%s", len(found),
                  sum(len(d["files"]) for d in found.values()), len(skipped),
                  "" if self.api_key else "; no API key: public catalogue only")
         return found, skipped
 
+    @_logged
     async def download(self, rows=None, root=None, ext=None, metadata=False, *, project=None, round=None, wave=None,
                        country=None, ids=None, all_versions=False, all=False):
         """Download the files you choose and unpack them under root (default: data_dir/download/raw).
@@ -270,6 +299,7 @@ class ggpClient:
         self._choose(f)
         return self.rows
 
+    @_logged
     async def preprocess(self, rows=None, *, project=None, round=None, wave=None, country=None, ids=None,
                          all_versions=False):
         """Save the downloaded data files you choose (default: self.rows; filters as in download) as parquet in
@@ -279,6 +309,7 @@ class ggpClient:
                                      all_versions=all_versions))
         return await processing.preprocess_async(rows, self.downloads, self.processed, self.force, self.concurrency)
 
+    @_logged
     async def consolidate(self, rows=None, *, project=None, round=None, wave=None, country=None, ids=None,
                           all_versions=False):
         """Stack the preprocessed files you choose (default: self.rows; filters as in download) per series and wave

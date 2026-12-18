@@ -30,7 +30,9 @@ or in a `.env` file (`GGP_API_KEY=...`) in the folder you run ggp-client from; k
 
 `sync` works without a key and lists the public catalogue. `sync` lists every file; only those your key may download (the API's `can_download`: you have an approved data
 agreement for it) are in the rows that `download` works on. The others are named in a warning when `download` chooses them.
-Every file is downloaded through its checksum-pinned Every file is downloaded through its checksum-pinned
+Each successful sync makes the catalogue a current mirror of the API; entries no longer returned are removed, while
+files already downloaded stay on disk.
+Every file is downloaded through its checksum-pinned
 link (`/api/v1/files/<id>/download?sha256=...`) and checked against that SHA-256, so a file that changed on the
 server fails instead of silently replacing your data. The key is never stored or logged.
 

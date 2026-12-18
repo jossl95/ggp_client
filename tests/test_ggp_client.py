@@ -6,6 +6,7 @@ import io
 import logging
 import os
 import shutil
+import sqlite3
 import zipfile
 
 import httpx
@@ -376,6 +377,39 @@ def test_client_holds_con_and_filtered_rows(tmp_path):
     text = (tmp_path / "ggp_client.log").read_text()
     assert "WARNING 1 of the datasets you chose are left out of downloads, they need an approved data agreement" in text
     assert ggpClient.__dataclass_fields__["data_dir"].default == "data"
+
+
+def test_clients_close_resources_keep_logs_separate_and_mirror_the_api(tmp_path):
+    current = files()
+
+    def changing(req):
+        if req.url.path == "/api/v1/files":
+            return httpx.Response(200, json=current)
+        return handler(req)
+
+    async def go():
+        p1 = ggpClient(tmp_path / "one", KEY, auto_sync=False, transport=httpx.MockTransport(changing))
+        p2 = ggpClient(tmp_path / "two", KEY, auto_sync=False, transport=httpx.MockTransport(changing))
+        async with p1, p2:
+            await p1.sync()
+            assert not (tmp_path / "two/ggp_client.log").read_text()
+            current[:] = files()[:1]
+            await p1.sync()
+            assert [r["slug"] for r in p1.select()] == ["ggs2-at-wave1"]
+            current.clear()
+            with pytest.raises(RuntimeError, match="catalogue not changed"):
+                await p1.sync()
+            assert [r["slug"] for r in p1.select()] == ["ggs2-at-wave1"]
+            current[:] = files()[:1]
+            await p2.sync()
+        return p1, p2
+
+    p1, p2 = asyncio.run(go())
+    assert (tmp_path / "one/ggp_client.log").read_text().count("sync: indexed") == 2
+    assert (tmp_path / "two/ggp_client.log").read_text().count("sync: indexed") == 1
+    for p in (p1, p2):
+        with pytest.raises(sqlite3.ProgrammingError, match="closed database"):
+            p.con.execute("SELECT 1")
 
 
 def test_without_the_api_the_catalogue_on_disk_is_used(tmp_path, monkeypatch):
