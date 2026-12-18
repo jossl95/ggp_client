@@ -236,7 +236,7 @@ def test_sync_download_select(tmp_path):
     con = db.connect(tmp_path / "catalogue.sqlite")
 
     async def first():
-        async with portal(tmp_path) as p:
+        async with portal(tmp_path, auto_sync=False) as p:
             found, skipped = await p.sync()
             rows = db.select(con, downloadable=True)
             return found, skipped, rows, await p.download(rows, tmp_path / "dl")
@@ -291,7 +291,7 @@ def test_sync_download_select(tmp_path):
     def again(force=False, **kw):  # a new process: the key comes from the environment
         async def go():
             async with portal(tmp_path, None, force=force) as p:
-                res = await p.download(root=tmp_path / "dl", **kw)
+                res = await p.download(root=tmp_path / "dl", all=True, **kw)
                 return res[:2]
         return asyncio.run(go())
 
@@ -324,7 +324,7 @@ def test_sync_download_select(tmp_path):
     assert "INFO sync: indexed 5 datasets (6 files), 2 files left out" in text
     assert "WARNING sync: ggs2-fr-wave1 1.0 (file 99) left out: no checksum-pinned download link" in text
     assert "INFO downloaded ggs2-at-wave1: " in text and "files kept in ggs-ii/w1/at/ggs2_w1_at_v1.1" in text
-    assert ("WARNING sync: 1 of the datasets you selected are left out of downloads, they need an approved data "
+    assert ("WARNING 1 of the datasets you chose are left out of downloads, they need an approved data "
             "agreement: ggs2-nl-wave1") in text
     assert "INFO skipped ffs-us-thefamilyandfertilitysurvey: already in ffs/us/ffs_us" in text
     assert KEY not in text and not any(KEY in f.read_text(errors="ignore") for f in tmp_path.glob("*") if f.is_file())
@@ -336,7 +336,6 @@ def test_ext_without_matches_fails_and_leaves_no_folder(tmp_path):
 
     async def go():
         async with portal(tmp_path) as p:
-            await p.sync()
             return await p.download(db.select(con, country="at", downloadable=True), tmp_path / "dl", ext="csv")
 
     done, _, bad = asyncio.run(go())
@@ -350,23 +349,22 @@ def test_without_a_key_sync_works_and_downloads_say_what_is_missing(tmp_path, mo
     monkeypatch.chdir(tmp_path)  # no .env here
 
     async def go():
-        async with portal(tmp_path, None, project="ggs") as p:
-            found, _ = await p.sync()
-            return found, p.rows, await p.download(db.select(p.con, country="at"), ext="dta")  # tried anyway
+        async with portal(tmp_path, None) as p:
+            chosen = await p.download(project="ggs")
+            return chosen, p.rows, await p.download(db.select(p.con, country="at"), ext="dta")  # tried anyway
 
-    found, rows, (done, _, bad) = asyncio.run(go())
-    assert len(found) == 5 and rows == [] and done == 0  # listed, but nothing may be downloaded
+    chosen, rows, (done, _, bad) = asyncio.run(go())
+    assert chosen == (0, 0, []) and rows == [] and done == 0  # listed, but nothing may be downloaded
     assert "A personal API key is required. (set GGP_API_KEY" in bad[0][1]
     text = (tmp_path / "ggp_client.log").read_text()
-    assert "no API key: public catalogue only" in text
+    assert "indexed 5 datasets" in text and "no API key: public catalogue only" in text
     assert "left out of downloads, they need your personal API key (GGP_API_KEY): ggs2-at-wave1, ggs2-nl-wave1" in text
 
 
 def test_a_file_without_an_agreement_says_why_if_tried(tmp_path):
     async def go():
-        async with portal(tmp_path, country="nl") as p:
-            await p.sync()
-            return p.rows, await p.download(db.select(p.con, country="nl"))  # tried anyway: the API refuses
+        async with portal(tmp_path) as p:
+            return p.select(country="nl"), await p.download(db.select(p.con, country="nl"))  # tried anyway: refused
 
     rows, (_, _, bad) = asyncio.run(go())
     assert rows == [] and "HTTP 403: Sign the data agreement for this dataset first. (request access" in bad[0][1]
@@ -382,7 +380,7 @@ def test_the_key_comes_from_a_dotenv_file_if_not_set(tmp_path, monkeypatch):
         assert client.key_from_env_file() == KEY, line
     def key(*a):
         async def go():
-            async with ggpClient(tmp_path / "d", *a) as p:
+            async with ggpClient(tmp_path / "d", *a, auto_sync=False) as p:
                 return p.api_key
         return asyncio.run(go())
 
@@ -396,8 +394,8 @@ def test_the_key_comes_from_a_dotenv_file_if_not_set(tmp_path, monkeypatch):
 
 def test_a_wrong_key_stops_sync_and_is_never_shown(tmp_path):
     async def go():
-        async with portal(tmp_path, "wr0ng-k3y") as p:
-            await p.sync()
+        async with portal(tmp_path, "wr0ng-k3y"):  # entering syncs
+            pass
 
     with pytest.raises(ApiKeyError, match="Invalid or expired API key") as e:
         asyncio.run(go())
@@ -413,10 +411,9 @@ def test_the_key_goes_to_the_api_only(tmp_path):
         return handler(req)
 
     async def go():
-        async with ggpClient(tmp_path, KEY, transport=httpx.MockTransport(spy), country="at") as p:
-            await p.sync()
+        async with ggpClient(tmp_path, KEY, transport=httpx.MockTransport(spy)) as p:
             p.con.execute("UPDATE file SET url='https://evil.example/api/v1/files/95/download?sha256=' || sha256")
-            return await p.download(p.select())
+            return await p.download(country="at")
 
     done, _, bad = asyncio.run(go())
     assert done == 0 and "no checksum-pinned download link" in bad[0][1]
@@ -448,8 +445,7 @@ def test_rows_from_older_versions_are_not_downloadable_until_synced(tmp_path):
 
     async def go():
         async with portal(tmp_path) as p:
-            await p.sync()
-            return [r["download_id"] for r in p.select() if r["country"] == "AT"]
+            return [r["download_id"] for r in p.select(country="at")]
     assert asyncio.run(go()) == [95]  # the same file id, now with its pinned link
 
 
@@ -460,13 +456,43 @@ def test_concurrency_must_be_positive(tmp_path):
 
 def test_client_holds_con_and_filtered_rows(tmp_path):
     async def go():
-        async with ggpClient(tmp_path, KEY, project="ggs", round=2, wave=["w1"], country=["at", "nl"],
-                             transport=httpx.MockTransport(handler)) as p:
-            assert p.rows == [] and p.con is not None  # empty catalogue until the first sync
-            await p.sync()
-            return [r["slug"] for r in p.rows]
-    assert asyncio.run(go()) == ["ggs2-at-wave1"]  # refreshed by sync, filters applied; NL needs an agreement
+        async with ggpClient(tmp_path, KEY, transport=httpx.MockTransport(handler)) as p:  # entering syncs
+            assert p.con.execute("SELECT COUNT(*) FROM dataset").fetchone()[0] == 5
+            assert p.rows == [] and p.filters is None  # nothing chosen, nothing downloaded
+            with pytest.raises(ValueError, match="choose what to download"):
+                await p.download()
+            with pytest.raises(ValueError, match="unknown country"):
+                await p.download(country="xx")
+            done = await p.download(project="ggs", round=2, wave=1, country=["at", "nl"], ext="dta")
+            chosen = [r["slug"] for r in p.rows]  # NL needs an agreement: left out
+            again = await p.download(ext="dta")  # no filters: the last choice
+        async with ggpClient(tmp_path, KEY, auto_sync=False) as p:  # a new session: what is downloaded
+            on_disk = [r["slug"] for r in p.rows]
+        return done, chosen, again, on_disk
+
+    done, chosen, again, on_disk = asyncio.run(go())
+    assert done == (1, 0, []) and again == (0, 1, [])
+    assert chosen == on_disk == ["ggs2-at-wave1"]
+    text = (tmp_path / "ggp_client.log").read_text()
+    assert "WARNING 1 of the datasets you chose are left out of downloads, they need an approved data agreement" in text
     assert ggpClient.__dataclass_fields__["data_dir"].default == "data"
+
+
+def test_without_the_api_the_catalogue_on_disk_is_used(tmp_path, monkeypatch):
+    monkeypatch.setattr(client, "RETRY_WAIT", 0)
+
+    def down(req):
+        raise httpx.ConnectError("offline", request=req)
+
+    async def go(transport):
+        async with ggpClient(tmp_path, KEY, transport=transport) as p:
+            return len(p.select())
+
+    with pytest.raises(RuntimeError, match="giving up"):  # nothing on disk yet: an error
+        asyncio.run(go(httpx.MockTransport(down)))
+    assert asyncio.run(go(httpx.MockTransport(handler))) == 4
+    assert asyncio.run(go(httpx.MockTransport(down))) == 4  # synced before: used as it is, with a warning
+    assert "WARNING sync failed, using the catalogue on disk" in (tmp_path / "ggp_client.log").read_text()
 
 
 def test_ffs_conversion_reads_dat_with_sps_labels(tmp_path):
@@ -661,9 +687,8 @@ def test_download_is_tried_again_until_the_checksum_matches(tmp_path, monkeypatc
         return handler(req)
 
     async def go(h, d):
-        async with ggpClient(d, KEY, transport=httpx.MockTransport(h), country="at") as p:
-            await p.sync()
-            return await p.download(ext="dta")
+        async with ggpClient(d, KEY, transport=httpx.MockTransport(h)) as p:
+            return await p.download(country="at", ext="dta")
 
     assert asyncio.run(go(flaky, tmp_path / "a"))[:3:2] == (1, [])  # done, no failures
     assert len(calls) == 3

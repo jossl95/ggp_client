@@ -21,21 +21,25 @@ goes before the command: `ggp-client --data-dir elsewhere list`. `ggp-client <co
 ### `ggpClient`
 
 ```python
-ggpClient(data_dir="data", api_key=None, concurrency=8, project=None, round=None, wave=None,
-          country=None, ids=None, all_versions=False, force=False)
+ggpClient(data_dir="data", api_key=None, concurrency=8, force=False, auto_sync=True)
 ```
 
 `api_key` defaults to the `GGP_API_KEY` environment variable, else `GGP_API_KEY` in a `.env` file in the working
-directory. `p.rows` holds only files your key may download; `p.blocked()` the ones the filters select that it may not.
-Use it as `async with ggpClient(...) as p:`. It opens the catalogue as `p.con` and keeps the rows the filters
-select in `p.rows`. Its methods are async and return `(done, skipped, failed)` unless noted:
+directory. Use it as `async with ggpClient(...) as p:`; that syncs the catalogue (`auto_sync=False`: not; if the API
+cannot be reached, the catalogue on disk is used) and opens it as `p.con`.
+
+The steps take the filters `project`, `round`, `wave`, `country`, `ids` and `all_versions` as keyword arguments. Filters
+become the client's choice; a step without filters works on the last choice. `p.rows` holds the files of that choice
+(before any choice: the files already downloaded). The steps are async and return `(done, skipped, failed)` unless noted:
 
 | method | does |
 |---|---|
-| `await p.sync()` | index the API's catalogue; returns `(found, skipped)` |
-| `await p.download(rows=None, ext=None, metadata=False)` | download `p.rows` (or `rows`), each checked against its SHA-256 |
-| `await p.preprocess(rows=None)` | to parquet + meta.json, in worker processes |
-| `await p.consolidate(rows=None)` | stack per round and wave, with harmonized labels |
+| `await p.sync()` | index the API's catalogue again; returns `(found, skipped)` |
+| `await p.download(rows=None, root=None, ext=None, metadata=False, *, filters, all=False)` | download the chosen files your key may download, each checked against its SHA-256; without filters the last choice, `all=True` every file |
+| `await p.preprocess(rows=None, *, filters)` | to parquet + meta.json, in worker processes |
+| `await p.consolidate(rows=None, *, filters)` | stack per round and wave, with harmonized labels |
+| `p.select(filters)` | the rows filters select that your key may download, without choosing them |
+| `p.blocked(filters)` | the rows filters (or the last choice) select that your key may not download |
 
 ### Modules
 

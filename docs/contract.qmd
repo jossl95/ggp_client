@@ -18,6 +18,9 @@ data/download/consolidated/<series>_<wave>.parquet  + .meta.json  (+ .dta)
 - Provenance columns: `ggp_project`, `ggp_round`, `ggp_series`, `ggp_wave`, `ggp_country`, `ggp_version`, `ggp_file`.
 - `meta.json`: `file_label`, `column_labels`, `value_labels` (codes as text; Stata's extended missing values `.a` are
   `"a"`), `missing_ranges`, `original_types`. Consolidated: `column_labels`, `value_labels`, `original_labels`.
+- The same client: making it syncs the catalogue (`auto_sync`), falling back to the catalogue on disk when the API
+  cannot be reached. The steps take the filters; filters become the choice the next steps work on, and before any
+  choice preprocess and consolidate work on the files already downloaded. A download needs a choice (or `all`).
 - No session file: both read the API key from `GGP_API_KEY` (or an argument, or a `.env` file in the working
   directory) and never write it anywhere.
 - Project, country and wave come from the API's `collection`, `country` and `wave`. A country without a code takes

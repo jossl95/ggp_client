@@ -21,18 +21,17 @@ import asyncio
 from ggp_client import ggpClient
 
 async def main():
-    async with ggpClient(project="ggs", round=2) as p:   # data_dir defaults to "data"
-        await p.sync()                                    # logs in, see Getting started
-        print(len(p.rows), "files")
-        print(await p.download(ext="dta"))               # (done, skipped, failed)
-        print(await p.preprocess())
+    async with ggpClient() as p:                          # syncs; data_dir defaults to "data"
+        print(len(p.select(project="ggs", round=2)), "files")
+        print(await p.download(project="ggs", round=2, ext="dta"))  # (done, skipped, failed)
+        print(await p.preprocess())                       # the files download chose
         print(await p.consolidate())
 
 if __name__ == "__main__":  # needed: preprocessing runs in worker processes
     asyncio.run(main())
 ```
 
-The filters are the arguments of `ggpClient`; `p.rows` holds the selected files. The steps run concurrently:
+The filters are arguments of the steps; the steps after `download` work on its choice, `p.rows`. The steps run concurrently:
 downloads several at a time, preprocessing in worker processes, consolidation as one lazy polars run.
 
 ## What you get

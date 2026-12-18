@@ -3,7 +3,7 @@ import sys
 
 from . import db
 
-FIELDS = ("project", "round", "wave", "country", "ids", "all_versions")  # the arguments of db.select
+FIELDS = ("project", "round", "wave", "country", "ids", "all_versions")  # the arguments of db.select and the steps
 
 
 def add_arguments(ap):
@@ -17,7 +17,7 @@ def add_arguments(ap):
 
 
 def from_args(a):
-    """The filters of parsed command line arguments, as keyword arguments of ggpClient or db.select."""
+    """The filters of parsed command line arguments, as keyword arguments of the client's steps or db.select."""
     try:
         ids = db.parse_ids(a.ids) if a.ids else None
     except ValueError as e:

@@ -37,38 +37,41 @@ import asyncio
 from ggp_client import ggpClient
 
 async def main():
-    async with ggpClient(project="ggs", round=2, country=["nl", "at"]) as p:
-        await p.sync()                  # index the API's catalogue into data/catalogue.sqlite
-        for r in p.rows:                # the files the filters select
+    async with ggpClient() as p:        # syncs the API's catalogue into data/catalogue.sqlite
+        for r in p.select(project="ggs", round=2, country=["nl", "at"]):  # what these filters select
             print(r["id"], r["series"], r["wave"], r["country"], r["version"], r["url"])
-        await p.download(ext="dta")     # Stata files only
-        await p.preprocess()            # each data file to parquet + meta.json
+        await p.download(project="ggs", round=2, country=["nl", "at"], ext="dta")  # Stata files only
+        await p.preprocess()            # the files download chose: each to parquet + meta.json
         await p.consolidate()           # one dataset per round and wave
 
 if __name__ == "__main__":  # needed: preprocessing runs in worker processes
     asyncio.run(main())
 ```
 
-`ggpClient` is asynchronous: open it with `async with`, inside an `async def` that `asyncio.run` starts. Every step
+`ggpClient` is asynchronous: open it with `async with`, inside an `async def` that `asyncio.run` starts. Opening it
+syncs the catalogue; `ggpClient(auto_sync=False)` does not, for work on files you already have. Every step
 is logged, with time stamps, to `data/ggp_client.log`; `data_dir="elsewhere"` puts the catalogue, the
 log and the downloads somewhere else.
 
-## Index the catalogue
+## The catalogue
 
-`await p.sync()` reads the API's file list (`/api/v1/files`) in one request: every release of every dataset,
+Opening the client calls `await p.sync()`, which reads the API's file list (`/api/v1/files`) in one request: every
+release of every dataset,
 with its checksum-pinned download link. The newest release of a dataset is the dataset itself (`ggs2-at-wave1`),
 older ones get their version (`ggs2-at-wave1-v1-0`). Files the API lists without a download link (awaiting
-verification) are left out and reported. It returns `(found, skipped)`.
+verification) are left out and reported. If the API cannot be reached, the catalogue on disk is used, with a
+warning; a key the API refuses raises `ApiKeyError`. Call `await p.sync()` yourself to refresh it later.
 
-The catalogue is a SQLite database, open as `p.con`. `p.rows` holds the files that match the client's filters,
-refreshed after `sync` and `download`; each row works like a dict, with `id`, `series`, `wave`, `country`,
-`version`, `url`, `sha256`, `local_path` and the other catalogue columns. A download is checked against
+The catalogue is a SQLite database, open as `p.con`. `p.select(...)` returns the files that filters select;
+`p.rows` the files of the last choice (see below). Each row works like a dict, with `id`, `series`, `wave`,
+`country`, `version`, `url`, `sha256`, `local_path` and the other catalogue columns. A download is checked against
 `sha256`; save `url` with your analysis to pin exactly the file you used.
 
 ## Filters
 
-The filters are arguments of `ggpClient`. Each takes one value, a list, or `None` (all). Case does not matter,
-and a value that is not in the catalogue raises a `ValueError` instead of selecting nothing.
+The filters are arguments of the steps: `download`, `preprocess` and `consolidate`. Each takes one value, a list,
+or `None` (all). Case does not matter, and a value that is not in the catalogue raises a `ValueError` instead of
+selecting nothing.
 
 | argument | values |
 |---|---|
@@ -79,19 +82,22 @@ and a value that is not in the catalogue raises a `ValueError` instead of select
 | `ids` | catalogue id ranges: `[(3, 12), (20, 20)]` |
 | `all_versions` | `True`: also superseded versions (default: the latest only) |
 
-Look at `p.rows` first: it shows what `download`, `preprocess` and `consolidate` will work on. Each of them also
-takes `rows=` to work on other rows than the client's.
+A step with filters makes them the client's choice; a step without filters works on the last choice, so
+`preprocess()` after `download(project="ggs", round=2)` works on GGS-II. Before any choice, `preprocess` and
+`consolidate` work on everything already downloaded, and `download` raises a `ValueError`: choose, or pass `all=True`
+for every file your key may download. `p.select(...)` shows what filters select without choosing. Each step also
+takes `rows=` to work on other rows.
 
 ## Download
 
 ```python
-async with ggpClient(project="ggs", round=2, wave="w1", country="nl") as p:
-    await p.download()                    # data files only (dta, sav and csv), latest versions
-    await p.download(ext=["dta", "sav"])  # only these types
+async with ggpClient() as p:
+    await p.download(project="ggs", round=2, wave="w1", country="nl")  # data files (dta, sav, csv), latest versions
+    await p.download(ext=["dta", "sav"])  # the same choice, only these types
     await p.download(metadata=True)       # also codebooks, readmes and other documents
 
-async with ggpClient(project="ggs", round=2, force=True) as p:
-    await p.download()                    # download again and overwrite
+async with ggpClient(force=True) as p:
+    await p.download(project="ggs", round=2)  # download again and overwrite
 ```
 
 Each call returns `(done, skipped, failed)`. Archives (zip, and 7z for most GGS-I
@@ -104,9 +110,9 @@ nothing behind.
 ## Then
 
 ```python
-async with ggpClient(project="ggs", round=2) as p:
-    await p.preprocess()   # each data file to parquet + meta.json
-    await p.consolidate()  # one dataset per round and wave
+async with ggpClient(auto_sync=False) as p:      # files already downloaded: no need for the API
+    await p.preprocess(project="ggs", round=2)    # each data file to parquet + meta.json
+    await p.consolidate()                         # the same choice: one dataset per round and wave
 ```
 
 See the [GGS-II article](ggs-ii.qmd) for what these produce, and the [reference](reference.qmd) for every

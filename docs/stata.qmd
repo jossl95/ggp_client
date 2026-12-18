@@ -53,9 +53,8 @@ from sfi import Macro
 from ggp_client import consolidate, ggpClient, processing
 async def ggs_ii():
     key = Macro.getGlobal("GGP_API_KEY") or None                     # else the environment variable
-    async with ggpClient(project="ggs", round=2, api_key=key) as p:
-        await p.sync()                                               # index the catalogue
-        await p.download(ext="dta")                                  # every GGS-II country, Stata files only
+    async with ggpClient(api_key=key) as p:                          # syncs the catalogue
+        await p.download(project="ggs", round=2, ext="dta")          # every GGS-II country, Stata files only
         processing.preprocess(p.rows, p.downloads, p.processed, p.force)  # each file to parquet + meta.json
         await p.consolidate()                                        # one dataset per wave
         names = consolidate.groups(p.rows, p.downloads, p.processed)
@@ -77,7 +76,7 @@ does what is new (a new country, or a new version of a dataset). Everything is l
 
 What the Python part does:
 
-- `ggpClient(project="ggs", round=2)` chooses GGS-II; the [filters](getting-started.qmd#filters) work as in Python
+- `p.download(project="ggs", round=2, ...)` chooses GGS-II; the [filters](getting-started.qmd#filters) work as in Python
   (`country=["nl", "at"]` for two countries, `round=1` for GGS-I).
 - `asyncio.run(...)` runs the client, which is asynchronous.
 - The `.dta` files are `data/download/consolidated/ggs-ii_w1.dta` and so on: one per wave, all countries stacked, with
@@ -109,6 +108,6 @@ GGS-II wave 1 is 185,660 rows and some 4,000 variables. Load only what you need:
 use ggp_country ggp_wave dem01 dem02 using "`ggs_ii_w1'", clear
 ```
 
-Or keep a smaller selection from Python: `ggpClient(project="ggs", round=2, country=["nl", "be"])` downloads and
-consolidates those two countries only (in a `data_dir` of its own, such as `ggpClient(..., data_dir="data_nl_be")`,
+Or keep a smaller selection from Python: `p.download(project="ggs", round=2, country=["nl", "be"], ext="dta")` downloads
+(and the steps after it consolidate) those two countries only (in a `data_dir` of its own, such as `ggpClient(..., data_dir="data_nl_be")`,
 so that the full consolidated files stay as they are).

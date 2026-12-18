@@ -39,8 +39,10 @@ def main(argv=None):
 
     filters.add_arguments(sub.add_parser("list", help="show indexed datasets"))
 
-    d = sub.add_parser("download", help="download, verify and unpack datasets (needs your API key in GGP_API_KEY)")
+    d = sub.add_parser("download", help="sync, then download, verify and unpack datasets (needs your API key in "
+                                         "GGP_API_KEY)")
     filters.add_arguments(d)
+    d.add_argument("--all", action="store_true", help="every file your key may download (instead of filters)")
     d.add_argument("--concurrency", type=positive, default=3)
     d.add_argument("--ext", nargs="+", default=[], help="datafile types to keep: dta sav csv (default: all three); "
                                                          "FFS data is converted to dta and/or sav (default: dta)")
@@ -77,7 +79,7 @@ def main(argv=None):
 
     if a.cmd == "sync":
         async def run():
-            async with ggpClient(data) as p:
+            async with ggpClient(data, auto_sync=False) as p:
                 return await p.sync(a.dump), p.api_key
         try:
             (found, skipped), key = asyncio.run(run())
@@ -101,8 +103,8 @@ def main(argv=None):
 
     if a.cmd in ("preprocess", "consolidate"):
         async def work():
-            async with ggpClient(data, concurrency=a.concurrency, force=a.force, **filters.from_args(a)) as p:
-                return await getattr(p, a.cmd)()
+            async with ggpClient(data, concurrency=a.concurrency, force=a.force, auto_sync=False) as p:
+                return await getattr(p, a.cmd)(**filters.from_args(a))  # no filters: everything downloaded
         try:
             done, skipped, failed = asyncio.run(work())
         except ValueError as e:
@@ -113,17 +115,17 @@ def main(argv=None):
         return
 
     async def run():
-        async with ggpClient(data, concurrency=a.concurrency, force=a.force, **filters.from_args(a)) as p:
-            if not p.rows:
-                sys.exit("nothing to download (run 'ggp-client sync' first, or loosen the filters)")
+        async with ggpClient(data, concurrency=a.concurrency, force=a.force) as p:  # syncs the catalogue first
             if not p.api_key:
-                print("no GGP_API_KEY set: protected files will fail (create a key on the portal, under your account)",
-                      file=sys.stderr)
-            return await p.download(ext=a.ext, metadata=a.metadata)
+                print("no API key (GGP_API_KEY, or in .env): only open files can be downloaded (create a key on the "
+                      "portal, under your account)", file=sys.stderr)
+            return await p.download(ext=a.ext, metadata=a.metadata, all=a.all, **filters.from_args(a))
     try:
         done, skipped, failed = asyncio.run(run())
-    except ValueError as e:  # a filter value that is not in the catalogue
+    except ValueError as e:  # nothing chosen, or a filter value that is not in the catalogue
         sys.exit(str(e))
+    except (RuntimeError, httpx.HTTPError) as e:  # an empty catalogue and the API could not be reached, or a bad key
+        sys.exit(f"sync failed: {e}")
     print(f"downloaded {done}, skipped {skipped} already present, failed {len(failed)}")
     for slug, err in failed:
         print(f"failed: {slug}: {err}")

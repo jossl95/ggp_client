@@ -11,7 +11,7 @@ from pathlib import Path
 
 import httpx
 
-from . import consolidate, db, extract, filters, parse, processing
+from . import consolidate, db, extract, parse, processing
 
 logging.getLogger("httpx").setLevel(logging.WARNING)  # its INFO lines print every request URL
 log = logging.getLogger("ggp_client")  # never log api_key: it works as a password
@@ -58,15 +58,22 @@ def _wait(resp, attempt):
         return RETRY_WAIT * 2 ** (attempt - 1)
 
 
+def _chosen(f):
+    """Whether filters choose anything: a project, round, wave, country or ids (all_versions alone does not)."""
+    return any(parse.many(f.get(k)) for k in ("project", "round", "wave", "country", "ids"))
+
+
 @dataclass
 class ggpClient:
-    """The catalogue (self.con), the rows your filters select (self.rows), and the API connection.
+    """The catalogue (self.con), the files you chose (self.rows), and the API connection.
 
+    Use it as `async with ggpClient() as p:`; entering it syncs the catalogue from the API (auto_sync=False: not).
+    If the API cannot be reached the catalogue as it is on disk is used, with a warning; a key the API refuses stops it.
+    The steps choose the files: `await p.download(project="ggs", round=2)`. A step without filters works on the last
+    choice; before any choice, preprocess and consolidate work on everything already downloaded (self.rows).
     api_key: your personal API key (create one on the portal, under your account); default: the GGP_API_KEY
     environment variable, else GGP_API_KEY in a .env file in the working directory. Without one, sync lists the
     public catalogue and only its open files can be downloaded.
-    project, round, wave, country, ids and all_versions are the filters of db.select;
-    None means all. self.rows is refreshed after sync and download.
     force: download and overwrite even files that already exist; by default existing files are never touched.
     Sync and downloads are logged to the "ggp_client" logger and to data_dir/ggp_client.log.
     Downloads go to data_dir/download/raw; FFS conversions and parquet files to data_dir/download/processed;
@@ -76,13 +83,8 @@ class ggpClient:
     data_dir: str | Path = "data"
     api_key: str | None = field(default=None, repr=False)  # secret: never logged, stored or put in errors
     concurrency: int = 8
-    project: object = None
-    round: object = None
-    wave: object = None
-    country: object = None
-    ids: list | None = None
-    all_versions: bool = False
     force: bool = False
+    auto_sync: bool = True
     transport: object = field(default=None, repr=False)
 
     def __post_init__(self):
@@ -95,9 +97,9 @@ class ggpClient:
             raise ValueError("concurrency must be 1 or more")  # 0 would wait forever
         self.api_key = (self.api_key or os.environ.get("GGP_API_KEY") or "").strip() or key_from_env_file()
         self.con = db.connect(self.dir / "catalogue.sqlite")
-        self.rows = self.select()  # raises ValueError for a filter value that is not in the catalogue
+        self.filters = None  # the last choice of files, as keyword arguments of db.select; None: none yet
         self.sem = asyncio.Semaphore(self.concurrency)
-        headers = {"User-Agent": "ggp-client/0.3"}
+        headers = {"User-Agent": "ggp-client/0.4"}
         if self.api_key:  # httpx drops it on a redirect to another site
             headers["Authorization"] = "Bearer " + self.api_key
         self.client = httpx.AsyncClient(base_url=parse.BASE, follow_redirects=True, timeout=60,
@@ -108,16 +110,54 @@ class ggpClient:
         if log.level == logging.NOTSET:  # INFO by default; a level you set yourself is kept
             log.setLevel(logging.INFO)
 
-    def select(self):
-        """The downloadable rows that match this client's filters: those your key may download."""
-        return db.select(self.con, **{f: getattr(self, f) for f in filters.FIELDS}, downloadable=True)
+    @property
+    def rows(self):
+        """The files of the last choice that your key may download or that are downloaded already; before any choice,
+        those already downloaded."""
+        if self.filters is None:
+            return [r for r in db.select(self.con, all_versions=True) if r["local_path"]]
+        return [r for r in db.select(self.con, **self.filters)
+                if r["local_path"] or (r["sha256"] and r["can_download"] != 0)]
 
-    def blocked(self):
-        """The rows that match this client's filters but that your key may not download."""
-        return [r for r in db.select(self.con, **{f: getattr(self, f) for f in filters.FIELDS})
-                if r["sha256"] and r["can_download"] == 0]
+    def select(self, project=None, round=None, wave=None, country=None, ids=None, all_versions=False):
+        """The rows that match the filters and that your key may download (see db.select). A value that is not in the
+        catalogue raises ValueError."""
+        return db.select(self.con, project=project, round=round, wave=wave, country=country, ids=ids,
+                         all_versions=all_versions, downloadable=True)
+
+    def blocked(self, **filters):
+        """The rows that match the filters (default: the last choice) but that your key may not download."""
+        f = filters if _chosen(filters) else self.filters or {}
+        return [r for r in db.select(self.con, **f) if r["sha256"] and r["can_download"] == 0]
+
+    def _choose(self, f, everything=False, required=False):
+        """Make filters f (or everything) the current choice; without either keep the last one. Checks the values."""
+        f = {k: v for k, v in f.items() if v is not None}
+        if _chosen(f) or everything:
+            db.select(self.con, **f)  # raises ValueError for a value that is not in the catalogue
+            self.filters = f if _chosen(f) else {"all_versions": f.get("all_versions", False)}
+            if required:  # downloads: say which chosen files your key may not download
+                self._warn_blocked()
+        elif required and self.filters is None:
+            raise ValueError("choose what to download: project=, round=, wave=, country= or ids=, or all=True")
+
+    def _warn_blocked(self):
+        if blocked := list(dict.fromkeys(r["slug"] for r in self.blocked())):  # catalogue order, one per dataset
+            log.warning("%d of the datasets you chose are left out of downloads, %s: %s%s", len(blocked),
+                        "they need an approved data agreement" if self.api_key else
+                        "they need your personal API key (GGP_API_KEY)",
+                        ", ".join(blocked[:10]), f" and {len(blocked) - 10} more" if len(blocked) > 10 else "")
 
     async def __aenter__(self):
+        if not self.auto_sync:
+            return self
+        try:
+            await self.sync()
+        except (RuntimeError, httpx.HTTPError) as e:  # ApiKeyError too
+            if isinstance(e, ApiKeyError) or not db.select(self.con, all_versions=True):
+                await self.__aexit__()
+                raise
+            log.warning("sync failed, using the catalogue on disk: %s", e)
         return self
 
     async def __aexit__(self, *exc):
@@ -162,19 +202,19 @@ class ggpClient:
         for slug in sorted(found, key=lambda s: parse.sort_key(s, found[s])):  # a fresh db numbers datasets in this order
             db.upsert(self.con, slug, found[slug])
         self.con.commit()
-        self.rows = self.select()
         log.info("sync: indexed %d datasets (%d files), %d files left out%s", len(found),
                  sum(len(d["files"]) for d in found.values()), len(skipped),
                  "" if self.api_key else "; no API key: public catalogue only")
-        if blocked := list(dict.fromkeys(r["slug"] for r in self.blocked())):  # catalogue order, one per dataset
-            log.warning("sync: %d of the datasets you selected are left out of downloads, %s: %s%s", len(blocked),
-                        "they need an approved data agreement" if self.api_key else
-                        "they need your personal API key (GGP_API_KEY)",
-                        ", ".join(blocked[:10]), f" and {len(blocked) - 10} more" if len(blocked) > 10 else "")
         return found, skipped
 
-    async def download(self, rows=None, root=None, ext=None, metadata=False):
-        """Download the files of `rows` (default: self.rows) and unpack them under root (default: data_dir/download/raw).
+    async def download(self, rows=None, root=None, ext=None, metadata=False, *, project=None, round=None, wave=None,
+                       country=None, ids=None, all_versions=False, all=False):
+        """Download the files you choose and unpack them under root (default: data_dir/download/raw).
+
+        project, round, wave, country, ids, all_versions: the files to download (see db.select), which become the
+        choice of the steps after it; all=True: every file your key may download. Without either, the last choice;
+        without a last choice, ValueError. rows: these rows instead. Files your key may not download are left out,
+        with a warning.
 
         ext: datafile type(s) to keep (dta, sav, csv): one value, a list, or None for all three.
         metadata: also keep the non-data files (documentation, codebooks) from the archives.
@@ -186,7 +226,10 @@ class ggpClient:
         dta and/or sav as ext names them, else dta.
         Returns (done, skipped, [(slug, error)]).
         """
-        rows = self.rows if rows is None else rows
+        if rows is None:
+            self._choose(dict(project=project, round=round, wave=wave, country=country, ids=ids,
+                              all_versions=all_versions), everything=all, required=True)
+            rows = db.select(self.con, **self.filters, downloadable=True)
         root = Path(root or self.downloads)
         want = extract.norm_ext(ext)
         convert = (sorted(want & {"dta", "sav"}) if parse.many(ext) else []) or ["dta"]  # FFS: labelled types only
@@ -219,20 +262,31 @@ class ggpClient:
         log.info("download: %d files, keeping %s", len(rows), " ".join(sorted(kept)))
         await asyncio.gather(*(one(r) for r in rows))
         log.info("download: %d done, %d skipped, %d failed", done, skipped, len(failed))
-        self.rows = self.select()  # local_path and fetched changed
         return done, skipped, failed
 
-    async def preprocess(self, rows=None):
-        """Save the downloaded data files of rows (default: self.rows) as parquet in data_dir/download/processed,
-        `concurrency` at a time (see processing.preprocess). Returns (done, skipped, [(file, error)])."""
-        return await processing.preprocess_async(self.rows if rows is None else rows, self.downloads,
-                                                 self.processed, self.force, self.concurrency)
+    def _rows(self, rows, f):
+        if rows is not None:
+            return rows
+        self._choose(f)
+        return self.rows
 
-    async def consolidate(self, rows=None):
-        """Stack the preprocessed files of rows (default: self.rows) per series and wave into
-        data_dir/download/consolidated/<series>_<wave>.parquet (see the consolidate module). Returns (done, skipped, [(name, error)])."""
-        return await consolidate.consolidate_async(self.rows if rows is None else rows, self.downloads,
-                                                   self.processed, self.consolidated, self.force)
+    async def preprocess(self, rows=None, *, project=None, round=None, wave=None, country=None, ids=None,
+                         all_versions=False):
+        """Save the downloaded data files you choose (default: self.rows; filters as in download) as parquet in
+        data_dir/download/processed, `concurrency` at a time (see processing.preprocess). Returns (done, skipped,
+        [(file, error)])."""
+        rows = self._rows(rows, dict(project=project, round=round, wave=wave, country=country, ids=ids,
+                                     all_versions=all_versions))
+        return await processing.preprocess_async(rows, self.downloads, self.processed, self.force, self.concurrency)
+
+    async def consolidate(self, rows=None, *, project=None, round=None, wave=None, country=None, ids=None,
+                          all_versions=False):
+        """Stack the preprocessed files you choose (default: self.rows; filters as in download) per series and wave
+        into data_dir/download/consolidated/<series>_<wave>.parquet (see the consolidate module). Returns (done,
+        skipped, [(name, error)])."""
+        rows = self._rows(rows, dict(project=project, round=round, wave=wave, country=country, ids=ids,
+                                     all_versions=all_versions))
+        return await consolidate.consolidate_async(rows, self.downloads, self.processed, self.consolidated, self.force)
 
     async def _download(self, r, part, stem):
         """Stream the file of row r to `part` and check its SHA-256; returns (file name, bytes).

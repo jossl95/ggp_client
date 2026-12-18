@@ -4,7 +4,7 @@
     python download_ggs.py              # into data/
     python download_ggs.py other_dir    # elsewhere
 
-1. sync the catalogue and download every GGS dataset, keeping the .dta files   -> data/download/raw
+1. sync the catalogue (on opening the client) and download every GGS dataset, keeping the .dta files -> data/download/raw
 2. preprocess each to parquet, with its labels in a .meta.json                 -> data/download/processed
 3. consolidate per round and wave: <series>_<wave>.parquet and .meta.json      -> data/download/consolidated
 4. the same as Stata, with the variable and value labels applied: <series>_<wave>.dta
@@ -20,9 +20,9 @@ from ggp_client import consolidate, ggpClient
 
 
 async def main(data_dir="data", **client_options):
-    async with ggpClient(data_dir, project="ggs", **client_options) as p:  # project GGS is rounds 1 and 2
-        await p.sync()
-        steps = {"download": await p.download(ext="dta"), "preprocess": await p.preprocess(),
+    async with ggpClient(data_dir, **client_options) as p:  # syncs the catalogue
+        steps = {"download": await p.download(project="ggs", ext="dta"),  # project GGS is rounds 1 and 2
+                 "preprocess": await p.preprocess(),  # the files download chose
                  "consolidate": await p.consolidate()}
         names = consolidate.groups(p.rows, p.downloads, p.processed)
         steps["stata"] = await consolidate.to_stata_async([p.consolidated / f"{n}.parquet" for n in names], p.force)

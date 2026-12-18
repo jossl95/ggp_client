@@ -49,10 +49,9 @@ import asyncio
 from ggp_client import ggpClient
 
 async def main():
-    async with ggpClient(project="ggs", round=2) as p:
-        await p.sync()
-        await p.download(ext="dta")
-        await p.preprocess()
+    async with ggpClient() as p:                       # syncs the catalogue
+        await p.download(project="ggs", round=2, ext="dta")
+        await p.preprocess()                           # the files download chose
         await p.consolidate()
 
 if __name__ == "__main__":  # needed: preprocessing runs in worker processes
