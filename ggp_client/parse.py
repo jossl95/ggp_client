@@ -15,7 +15,7 @@ SERIES = {
     "ffs": ("FFS", None, "FFS"),
 }
 NO_WAVE = {"thefamilyandfertilitysurvey"}  # FFS is one survey per country
-NO_COUNTRY = {"hh", "other"}  # Harmonized Histories and Additional Datasets, as older versions named them
+NO_COUNTRY = {"hh", "additional", "other"}  # Harmonized Histories and Additional Datasets (older versions: other)
 
 # ggs2-at-wave1, ggs2-at-wave1-v1-0 (older version), upcoming-ggs2-fr-wave1
 SLUG_RE = re.compile(
@@ -45,6 +45,26 @@ def parse_slug(slug):
                 upcoming=bool(m["upcoming"]))
 
 
+def describe(slug, d):
+    """What the catalogue stores of a dataset: parse_slug's fields, with the project, country and wave taken from the
+    API's collection, country and wave when sync gave them. The slug alone misses some: GGS-I Turkey is
+    ggs1-country-10-wave1, a country without a code, whose id part (country-10) then stands in for the code.
+    """
+    p = parse_slug(slug)
+    key = (d.get("collection") or "").lower()
+    if not key:
+        return p
+    project, rnd, series = SERIES.get(key, (key.upper(), None, key.upper()))
+    wave = (d.get("wave") or "").lower()
+    country = "" if key in NO_COUNTRY else (d.get("country") or "").upper()
+    if not country and key not in NO_COUNTRY:
+        ds = d.get("dataset_id") or ""
+        if ds.startswith(key + "-") and ds.endswith("-" + wave):
+            country = ds[len(key) + 1:-len(wave) - 1].upper()
+    return dict(p, key=key, project=project, round=rnd, series=series, country=country,
+                wave="" if wave in NO_WAVE else re.sub(r"^wave", "w", wave))
+
+
 def naming(p, slug, version):
     """Folder and file stem, both lowercase, e.g. ('ggs-ii/w1/at', 'ggs2_w1_at_v1.1').
 
@@ -58,8 +78,9 @@ def naming(p, slug, version):
     return "/".join(x for x in (p["series"], wave, p["country"]) if x).lower(), stem
 
 
-def sort_key(slug):
-    p = parse_slug(slug)
+def sort_key(slug, d=None):
+    """Catalogue order: project, round, wave, country, slug (d: the dataset as parse_files gives it, see describe)."""
+    p = describe(slug, d or {})
     return (p["project"], p["round"] or 0, p["wave"], p["country"], slug)
 
 
@@ -73,7 +94,8 @@ def parse_files(entries):
     A dataset id (ggs2-at-wave1) lists every release. The newest is the dataset itself, an older one gets
     -v<version> (ggs2-at-wave1-v1-0), as the portal names its pages. Files of one release are one dataset with
     several files. A file without a checksum-pinned download_url (awaiting verification) is left out, and so is one
-    whose id or version could not be a folder name.
+    whose id, version, collection, wave or country could not be a folder name. A dataset keeps the API's collection,
+    country and wave (see describe), a file whether your key may download it (can_download).
     """
     ok, skipped = [], {}
     for e in entries:
@@ -81,8 +103,9 @@ def parse_files(entries):
         m = DOWNLOAD_PATH.fullmatch(e.get("download_url") or "")
         if not m or m[1] != e.get("sha256"):
             skipped[name] = "no checksum-pinned download link yet (awaiting verification)"
-        elif not SAFE_ID.fullmatch(e["dataset_id"] or "") or not SAFE_VERSION.fullmatch(e["version"] or "0"):
-            skipped[name] = "dataset id or version is not a safe folder name"
+        elif not SAFE_ID.fullmatch(e["dataset_id"] or "") or not SAFE_VERSION.fullmatch(e["version"] or "0") or not all(
+                SAFE_ID.fullmatch((e.get(k) or x).lower()) for k, x in (("collection", ""), ("wave", ""), ("country", "x"))):
+            skipped[name] = "dataset id, version, collection, wave or country is not a safe folder name"
         else:
             ok.append(e)
     newest = {}
@@ -95,7 +118,8 @@ def parse_files(entries):
         release = "latest" if slug == ds else f"v{version}"
         d = found.setdefault(slug, dict(title=None, country_name=None, version=version, collected_from=None,
                                         collected_to=None, colectica_url=None, files=[],
-                                        page_url=f"{BASE}/api/v1/datasets/{ds}/{release}"))
+                                        page_url=f"{BASE}/api/v1/datasets/{ds}/{release}", dataset_id=ds,
+                                        collection=e["collection"], country=e["country"], wave=e["wave"]))
         d["files"].append(dict(download_id=e["id"], url=BASE + e["download_url"], label=e["filename"],
-                               size_mb=None, sha256=e["sha256"]))
+                               size_mb=None, sha256=e["sha256"], can_download=bool(e.get("can_download", True))))
     return found, skipped

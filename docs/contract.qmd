@@ -18,7 +18,11 @@ data/download/consolidated/<series>_<wave>.parquet  + .meta.json  (+ .dta)
 - Provenance columns: `ggp_project`, `ggp_round`, `ggp_series`, `ggp_wave`, `ggp_country`, `ggp_version`, `ggp_file`.
 - `meta.json`: `file_label`, `column_labels`, `value_labels` (codes as text; Stata's extended missing values `.a` are
   `"a"`), `missing_ranges`, `original_types`. Consolidated: `column_labels`, `value_labels`, `original_labels`.
-- No session file: both read the API key from `GGP_API_KEY` (or an argument) and never write it anywhere.
+- No session file: both read the API key from `GGP_API_KEY` (or an argument, or a `.env` file in the working
+  directory) and never write it anywhere.
+- Project, country and wave come from the API's `collection`, `country` and `wave`. A country without a code takes
+  the part of the dataset id that stands in for it (`ggs1-country-10-wave1`: `COUNTRY-10`). Files the API marks
+  `can_download: false` are not downloadable rows.
 - The catalogue comes from `GET /api/v1/files`. The newest release of a `dataset_id` is the dataset (`ggs2-at-wave1`),
   an older one is `<dataset_id>-v<version with ->` (`ggs2-at-wave1-v1-0`); versions compare as numbers. A file
   without a download link pinned to its own `sha256`, or whose id or version is no safe folder name, is left out.

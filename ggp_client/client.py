@@ -4,6 +4,7 @@ import hashlib
 import json
 import logging
 import os
+import re
 from dataclasses import dataclass, field
 from email.message import Message
 from pathlib import Path
@@ -32,6 +33,24 @@ def _detail(resp):
         return resp.reason_phrase or "error"
 
 
+def key_from_env_file(path=".env"):
+    """GGP_API_KEY from a .env file (lines NAME=value, spaces and quotes allowed), else None."""
+    try:
+        lines = Path(path).read_text(encoding="utf-8").splitlines()
+    except (OSError, UnicodeDecodeError):
+        return None
+    for line in lines:
+        m = re.fullmatch(r"\s*(?:export\s+)?GGP_API_KEY\s*=\s*(.*?)\s*", line)
+        if m:
+            v = m[1]
+            if len(v) >= 2 and v[0] == v[-1] and v[0] in "'\"":
+                v = v[1:-1]
+            else:
+                v = re.sub(r"\s+#.*", "", v)  # a comment after the value
+            return v.strip() or None
+    return None
+
+
 def _wait(resp, attempt):
     try:
         return min(float(resp.headers["retry-after"]), MAX_WAIT)
@@ -44,7 +63,8 @@ class ggpClient:
     """The catalogue (self.con), the rows your filters select (self.rows), and the API connection.
 
     api_key: your personal API key (create one on the portal, under your account); default: the GGP_API_KEY
-    environment variable. Without one, sync lists the public catalogue and downloads of protected files fail.
+    environment variable, else GGP_API_KEY in a .env file in the working directory. Without one, sync lists the
+    public catalogue and only its open files can be downloaded.
     project, round, wave, country, ids and all_versions are the filters of db.select;
     None means all. self.rows is refreshed after sync and download.
     force: download and overwrite even files that already exist; by default existing files are never touched.
@@ -73,7 +93,7 @@ class ggpClient:
         self.consolidated = self.dir / "download" / "consolidated"
         if self.concurrency < 1:
             raise ValueError("concurrency must be 1 or more")  # 0 would wait forever
-        self.api_key = (self.api_key or os.environ.get("GGP_API_KEY") or "").strip() or None
+        self.api_key = (self.api_key or os.environ.get("GGP_API_KEY") or "").strip() or key_from_env_file()
         self.con = db.connect(self.dir / "catalogue.sqlite")
         self.rows = self.select()  # raises ValueError for a filter value that is not in the catalogue
         self.sem = asyncio.Semaphore(self.concurrency)
@@ -89,8 +109,13 @@ class ggpClient:
             log.setLevel(logging.INFO)
 
     def select(self):
-        """The downloadable rows that match this client's filters."""
+        """The downloadable rows that match this client's filters: those your key may download."""
         return db.select(self.con, **{f: getattr(self, f) for f in filters.FIELDS}, downloadable=True)
+
+    def blocked(self):
+        """The rows that match this client's filters but that your key may not download."""
+        return [r for r in db.select(self.con, **{f: getattr(self, f) for f in filters.FIELDS})
+                if r["sha256"] and r["can_download"] == 0]
 
     async def __aenter__(self):
         return self
@@ -134,13 +159,18 @@ class ggpClient:
         found, skipped = parse.parse_files(entries)
         for name, why in skipped.items():
             log.warning("sync: %s left out: %s", name, why)
-        for slug in sorted(found, key=parse.sort_key):  # a fresh db numbers datasets in this order
+        for slug in sorted(found, key=lambda s: parse.sort_key(s, found[s])):  # a fresh db numbers datasets in this order
             db.upsert(self.con, slug, found[slug])
         self.con.commit()
         self.rows = self.select()
         log.info("sync: indexed %d datasets (%d files), %d files left out%s", len(found),
                  sum(len(d["files"]) for d in found.values()), len(skipped),
                  "" if self.api_key else "; no API key: public catalogue only")
+        if blocked := list(dict.fromkeys(r["slug"] for r in self.blocked())):  # catalogue order, one per dataset
+            log.warning("sync: %d of the datasets you selected are left out of downloads, %s: %s%s", len(blocked),
+                        "they need an approved data agreement" if self.api_key else
+                        "they need your personal API key (GGP_API_KEY)",
+                        ", ".join(blocked[:10]), f" and {len(blocked) - 10} more" if len(blocked) > 10 else "")
         return found, skipped
 
     async def download(self, rows=None, root=None, ext=None, metadata=False):
@@ -225,6 +255,7 @@ class ggpClient:
                         await resp.aread()
                         hint = {401: " (set GGP_API_KEY to your personal API key)" if not self.api_key else
                                      " (GGP_API_KEY)",
+                                403: " (request access to this dataset on the portal, then run sync)",
                                 409: " (the file changed since the last sync: run sync)"}.get(resp.status_code, "")
                         raise RuntimeError(f"HTTP {resp.status_code}: {_detail(resp)}{hint}")
                     else:

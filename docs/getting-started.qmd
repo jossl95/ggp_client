@@ -20,9 +20,10 @@ for example in `~/.zshrc` or `~/.bashrc`:
 export GGP_API_KEY="..."
 ```
 
-`ggpClient` reads it from there; `ggpClient(api_key=...)` overrides it. Without a key, `sync` still lists the public
-catalogue, and a download of a protected file fails with "A personal API key is required". A key the API does not
-accept stops `sync` with an `ApiKeyError`.
+`ggpClient` reads it from there, else from a `.env` file (`GGP_API_KEY=...`) in the working directory;
+`ggpClient(api_key=...)` overrides both. Without a key, `sync` still lists the public catalogue. `sync` lists every file; only those your key may download (the API's `can_download`: you have an approved data
+agreement for it) are in the rows that `download` works on. The others are named in a warning after `sync`.
+A key the API does not accept stops `sync` with an `ApiKeyError`.
 
 ::: {.callout-warning}
 The API key works like a password. Keep it out of scripts and repositories: the environment variable is the place
@@ -71,7 +72,7 @@ and a value that is not in the catalogue raises a `ValueError` instead of select
 
 | argument | values |
 |---|---|
-| `project` | `"ggs"`, `"ffs"`, `"teaching"` |
+| `project` | `"ggs"`, `"ffs"`, `"hh"`, `"additional"`, `"teaching"` |
 | `round` | `1`, `2` (or `"i"`, `"ii"`) |
 | `wave` | `"w1"`, `"w2"`, `"w3"`, `"pilot"`, ...; for `teaching` the level, e.g. `"starter"` |
 | `country` | two-letter codes: `"nl"`, `["nl", "at"]`, ... |

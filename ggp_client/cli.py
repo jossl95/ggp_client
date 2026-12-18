@@ -21,7 +21,8 @@ def show(rows):
     print(f"{'id':>4}  {'series':<7} {'wave':<13} {'cc':<3} {'ver':<5} {'file':>5}  status")
     for r in rows:
         status = ("upcoming" if r["upcoming"] else "no file" if r["download_id"] is None
-                  else r["local_path"] or ("not downloaded" if r["sha256"] else "not in the API catalogue"))
+                  else r["local_path"] or ("not in the API catalogue" if not r["sha256"] else
+                                           "no access" if r["can_download"] == 0 else "not downloaded"))
         print(f"{r['id']:>4}  {r['series']:<7} {r['wave'] or '-':<13} {r['country']:<3} "
               f"{r['version'] or '-':<5} {r['download_id'] or '-':>5}  {status}")
     print(f"{len(rows)} rows")
@@ -85,7 +86,7 @@ def main(argv=None):
         files = sum(len(v["files"]) for v in found.values())
         print(f"indexed {len(found)} datasets and {files} files in {data / 'catalogue.sqlite'}")
         if not key:
-            print("no GGP_API_KEY set: this is the public catalogue; downloads of protected files need the key")
+            print("no API key (GGP_API_KEY, or in .env): this is the public catalogue; protected files need the key")
         for name, why in skipped.items():
             print(f"left out: {name}: {why}")
         return

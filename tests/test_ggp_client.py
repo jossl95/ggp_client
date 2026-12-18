@@ -23,7 +23,7 @@ def make_zip(members):
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w") as z:
         for name, data in members.items():
-            z.writestr(name, data)
+            z.writestr(zipfile.ZipInfo(name, (2024, 1, 1, 0, 0, 0)), data)  # a fixed time: the same bytes every run
     return buf.getvalue()
 
 
@@ -113,8 +113,8 @@ def handler(req):
     if auth not in (None, f"Bearer {KEY}"):
         return httpx.Response(401, json={"detail": "Invalid or expired API key."})
     p = req.url.path
-    if p == "/api/v1/files":
-        return httpx.Response(200, json=files())
+    if p == "/api/v1/files":  # without a key every file is listed, as the public catalogue, but none may be downloaded
+        return httpx.Response(200, json=[e if auth else dict(e, can_download=False) for e in files()])
     fid = p.removeprefix("/api/v1/files/").removesuffix("/download")
     if not fid.isdigit() or int(fid) not in {f[0] for f in FILES}:
         return httpx.Response(404, json={"detail": "Not found."})
@@ -267,9 +267,12 @@ def test_sync_download_select(tmp_path):
     with pytest.raises(ValueError, match="unknown country"):
         db.select(con, country=["nl", "xx"])
 
+    # NL needs an agreement (can_download false): listed, but not downloadable
+    assert [r["can_download"] for r in db.select(con, country="nl")] == [0]
+    assert slugs(country="nl", downloadable=True) == [] and slugs(country="at", downloadable=True) == [at]
+
     # default download: datafiles only, in the country folder, named after the dataset
-    assert (done, skipped_dl) == (4, 0)
-    assert [b[0] for b in bad] == ["ggs2-nl-wave1"] and "HTTP 403: Sign the data agreement" in bad[0][1]
+    assert (done, skipped_dl, bad) == (4, 0, [])
     at_dir = tmp_path / "dl/ggs-ii/w1/at"
     ffs_dir, conv_dir = tmp_path / "dl/ffs/us", tmp_path / "download/processed/ffs/us"
     assert tree(at_dir) == ["ggs2_w1_at_v1.1.dta", "ggs2_w1_at_v1.1.sav"]
@@ -321,7 +324,8 @@ def test_sync_download_select(tmp_path):
     assert "INFO sync: indexed 5 datasets (6 files), 2 files left out" in text
     assert "WARNING sync: ggs2-fr-wave1 1.0 (file 99) left out: no checksum-pinned download link" in text
     assert "INFO downloaded ggs2-at-wave1: " in text and "files kept in ggs-ii/w1/at/ggs2_w1_at_v1.1" in text
-    assert "ERROR failed ggs2-nl-wave1: HTTP 403" in text
+    assert ("WARNING sync: 1 of the datasets you selected are left out of downloads, they need an approved data "
+            "agreement: ggs2-nl-wave1") in text
     assert "INFO skipped ffs-us-thefamilyandfertilitysurvey: already in ffs/us/ffs_us" in text
     assert KEY not in text and not any(KEY in f.read_text(errors="ignore") for f in tmp_path.glob("*") if f.is_file())
     assert not logging.getLogger("ggp_client").handlers  # each client removes its file handler on exit
@@ -343,16 +347,51 @@ def test_ext_without_matches_fails_and_leaves_no_folder(tmp_path):
 
 def test_without_a_key_sync_works_and_downloads_say_what_is_missing(tmp_path, monkeypatch):
     monkeypatch.delenv("GGP_API_KEY", raising=False)
+    monkeypatch.chdir(tmp_path)  # no .env here
 
     async def go():
-        async with portal(tmp_path, None, country="at") as p:
+        async with portal(tmp_path, None, project="ggs") as p:
             found, _ = await p.sync()
-            return found, await p.download(ext="dta")
+            return found, p.rows, await p.download(db.select(p.con, country="at"), ext="dta")  # tried anyway
 
-    found, (done, _, bad) = asyncio.run(go())
-    assert len(found) == 5 and done == 0
+    found, rows, (done, _, bad) = asyncio.run(go())
+    assert len(found) == 5 and rows == [] and done == 0  # listed, but nothing may be downloaded
     assert "A personal API key is required. (set GGP_API_KEY" in bad[0][1]
-    assert "no API key: public catalogue only" in (tmp_path / "ggp_client.log").read_text()
+    text = (tmp_path / "ggp_client.log").read_text()
+    assert "no API key: public catalogue only" in text
+    assert "left out of downloads, they need your personal API key (GGP_API_KEY): ggs2-at-wave1, ggs2-nl-wave1" in text
+
+
+def test_a_file_without_an_agreement_says_why_if_tried(tmp_path):
+    async def go():
+        async with portal(tmp_path, country="nl") as p:
+            await p.sync()
+            return p.rows, await p.download(db.select(p.con, country="nl"))  # tried anyway: the API refuses
+
+    rows, (_, _, bad) = asyncio.run(go())
+    assert rows == [] and "HTTP 403: Sign the data agreement for this dataset first. (request access" in bad[0][1]
+
+
+def test_the_key_comes_from_a_dotenv_file_if_not_set(tmp_path, monkeypatch):
+    monkeypatch.delenv("GGP_API_KEY", raising=False)
+    monkeypatch.chdir(tmp_path)
+    assert client.key_from_env_file() is None  # no .env
+    for line in [f"GGP_API_KEY={KEY}", f"GGP_API_KEY = {KEY}", f'export GGP_API_KEY="{KEY}"',
+                 f"GGP_API_KEY='{KEY}'  ", f"GGP_API_KEY={KEY}  # mine"]:
+        (tmp_path / ".env").write_text(f"# keys\nOTHER=x\n{line}\n")
+        assert client.key_from_env_file() == KEY, line
+    def key(*a):
+        async def go():
+            async with ggpClient(tmp_path / "d", *a) as p:
+                return p.api_key
+        return asyncio.run(go())
+
+    assert key() == KEY
+    assert key("given") == "given"  # an argument or GGP_API_KEY comes first
+    monkeypatch.setenv("GGP_API_KEY", "from-env")
+    assert key() == "from-env"
+    (tmp_path / ".env").write_text("GGP_API_KEY=\n")
+    assert client.key_from_env_file() is None
 
 
 def test_a_wrong_key_stops_sync_and_is_never_shown(tmp_path):
@@ -426,7 +465,7 @@ def test_client_holds_con_and_filtered_rows(tmp_path):
             assert p.rows == [] and p.con is not None  # empty catalogue until the first sync
             await p.sync()
             return [r["slug"] for r in p.rows]
-    assert asyncio.run(go()) == ["ggs2-at-wave1", "ggs2-nl-wave1"]  # refreshed by sync, filters applied
+    assert asyncio.run(go()) == ["ggs2-at-wave1"]  # refreshed by sync, filters applied; NL needs an agreement
     assert ggpClient.__dataclass_fields__["data_dir"].default == "data"
 
 
@@ -501,9 +540,9 @@ def test_download_ggs_script(tmp_path, capsys, monkeypatch):
     script = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(script)
     code = asyncio.run(script.main(tmp_path, api_key=KEY, transport=httpx.MockTransport(handler)))
-    assert code == 1  # the fake NL file needs an agreement: reported, and the exit code says so
+    assert code == 0  # the fake NL file needs an agreement: left out of the downloads
     out = capsys.readouterr().out
-    assert "download: 1 done, 0 skipped (already there), 1 failed" in out and "failed: download: ggs2-nl-wave1" in out
+    assert "download: 1 done, 0 skipped (already there), 0 failed" in out
     assert "stata: 1 done" in out
     assert tree(tmp_path / "download/raw") == ["ggs-ii/w1/at/ggs2_w1_at_v1.1.dta"]  # GGS only, dta only
     cons = tmp_path / "download/consolidated"
@@ -514,7 +553,7 @@ def test_download_ggs_script(tmp_path, capsys, monkeypatch):
     df, m = pyreadstat.read_dta(cons / "ggs-ii_w1.dta", output_format="polars")
     assert m.variable_value_labels["age"] == {1: "young", 2: "old"} and m.column_names_to_labels["age"] == "Age group"
     assert df["ggp_country"].to_list() == ["AT"] * 3 and len(df["note"][2]) == 2045  # text cut to Stata's limit
-    assert asyncio.run(script.main(tmp_path, api_key=KEY, transport=httpx.MockTransport(handler))) == 1
+    assert asyncio.run(script.main(tmp_path, api_key=KEY, transport=httpx.MockTransport(handler))) == 0
     assert "stata: 0 done, 1 skipped" in capsys.readouterr().out  # up to date: kept
 
 

@@ -20,6 +20,7 @@ CREATE TABLE IF NOT EXISTS file (
   dataset_id INTEGER NOT NULL REFERENCES dataset(id),
   label TEXT, size_mb REAL, url TEXT NOT NULL,  -- url: the API's download link, pinned to sha256
   sha256 TEXT,                              -- the file's checksum; NULL for a row an older version made
+  can_download INTEGER,                     -- 0: your key may not download it (no key, or no approved agreement)
   local_path TEXT,                          -- folder the archive was unpacked into
   fetched TEXT,                             -- what was kept so far: datafile types plus "meta"
   downloaded_at TEXT
@@ -32,9 +33,9 @@ def connect(path):
     con.row_factory = sqlite3.Row
     con.executescript(SCHEMA)
     have = {r[1] for r in con.execute("PRAGMA table_info(file)")}
-    for col in ("fetched", "sha256"):  # made by an older version
+    for col, kind in (("fetched", "TEXT"), ("sha256", "TEXT"), ("can_download", "INTEGER")):  # made by an older version
         if col not in have:
-            con.execute(f"ALTER TABLE file ADD COLUMN {col} TEXT")
+            con.execute(f"ALTER TABLE file ADD COLUMN {col} {kind}")
     return con
 
 
@@ -44,7 +45,7 @@ def _now():
 
 def upsert(con, slug, d):
     """Insert or refresh a dataset (keeping its id) and its files (keeping local_path)."""
-    p = parse.parse_slug(slug)
+    p = parse.describe(slug, d)
     version = d["version"] or p["version"]
     rel_dir, stem = parse.naming(p, slug, version)
     row = dict(
@@ -62,10 +63,11 @@ def upsert(con, slug, d):
     ds_id = con.execute("SELECT id FROM dataset WHERE slug=?", (slug,)).fetchone()[0]
     for f in d["files"]:
         con.execute(
-            "INSERT INTO file(download_id, dataset_id, label, size_mb, url, sha256) VALUES(?,?,?,?,?,?) "
-            "ON CONFLICT(download_id) DO UPDATE SET dataset_id=excluded.dataset_id, "
-            "label=excluded.label, size_mb=excluded.size_mb, url=excluded.url, sha256=excluded.sha256",
-            (f["download_id"], ds_id, f["label"], f["size_mb"], f["url"], f.get("sha256")),
+            "INSERT INTO file(download_id, dataset_id, label, size_mb, url, sha256, can_download) VALUES(?,?,?,?,?,?,?) "
+            "ON CONFLICT(download_id) DO UPDATE SET dataset_id=excluded.dataset_id, label=excluded.label, "
+            "size_mb=excluded.size_mb, url=excluded.url, sha256=excluded.sha256, can_download=excluded.can_download",
+            (f["download_id"], ds_id, f["label"], f["size_mb"], f["url"], f.get("sha256"),
+             None if f.get("can_download") is None else int(f["can_download"])),
         )
     if d["files"]:  # a file replaced in the catalogue
         keep = [f["download_id"] for f in d["files"]]
@@ -105,6 +107,7 @@ def select(con, project=None, round=None, wave=None, country=None, ids=None,
     project, round, wave and country each take one value, a list of values, or None for all.
     Values are case-insensitive and are the names used in the download folders: project "ggs",
     round 2 (or "ii"), wave "w1" (or 1), country "nl". A value that matches nothing raises ValueError.
+    downloadable: only files with a checksum-pinned link that your key may download (can_download).
     """
     where, args = [], []
 
@@ -131,7 +134,8 @@ def select(con, project=None, round=None, wave=None, country=None, ids=None,
         where.append("d.is_latest = 1")
     if downloadable:
         where.append("f.sha256 IS NOT NULL")  # a checksum-pinned link from the API
-    sql = ("SELECT d.*, f.download_id, f.label, f.size_mb, f.url, f.sha256, f.local_path, f.fetched, "
+        where.append("COALESCE(f.can_download, 1) = 1")  # unknown (synced by 0.3.0): tried, the API decides
+    sql = ("SELECT d.*, f.download_id, f.label, f.size_mb, f.url, f.sha256, f.can_download, f.local_path, f.fetched, "
            "(SELECT COUNT(*) FROM file WHERE dataset_id = d.id) AS n_files "
            "FROM dataset d LEFT JOIN file f ON f.dataset_id = d.id")
     if where:

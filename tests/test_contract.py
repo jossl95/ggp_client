@@ -4,9 +4,13 @@ After a change of a rule on purpose, run `python tests/fixtures/regenerate.py` a
 """
 import json
 import shutil
+import sys
 from pathlib import Path
 
 from ggp_client import labels, parse, processing
+
+sys.path.insert(0, str(Path(__file__).parent / "fixtures"))
+import regenerate  # noqa: E402
 
 FIX = Path(__file__).parent / "fixtures"
 
@@ -29,6 +33,8 @@ def test_parse_matches_the_fixtures():
     assert norm(got_slugs) == want["slugs"]
     found, skipped = parse.parse_files(load("api/files.json"))
     assert norm(dict(datasets=found, skipped=skipped)) == want["files"]
+    more = parse.parse_files(load("api/catalogue.json"))[0]
+    assert norm(regenerate.described({**found, **more})) == want["described"]
 
 
 def test_labels_match_the_fixtures(tmp_path):

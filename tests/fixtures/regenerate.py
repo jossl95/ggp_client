@@ -17,6 +17,39 @@ import test_ggp_client as t  # noqa: E402
 from ggp_client import labels, parse, processing  # noqa: E402
 
 
+# entries as the live catalogue has them, for the naming rules: countries without a code, Harmonized Histories and
+# Additional Datasets (collection, no country), a pilot wave, FFS (no wave)
+H = "0" * 63
+CATALOGUE = [
+    (1, "hh-country-33-part1", "hh", None, "part1", ""),
+    (12, "ggs1-country-10-wave1", "ggs1", None, "wave1", "4.3"),
+    (13, "ggs1-country-10-wave2", "ggs1", None, "wave2", "1.3"),
+    (14, "ggs1-country-19-wave2", "ggs1", None, "wave2", "1.3"),
+    (15, "additional-country-35-nkps", "additional", None, "nkps", ""),
+    (16, "additional-country-40-ggppushtowebpilot-77", "additional", None, "ggppushtowebpilot", ""),
+    (17, "ggs1-pl-additionaldatasets", "ggs1", "PL", "additionaldatasets", "1.0"),
+    (18, "ggs2-cz-wave2pilot", "ggs2", "CZ", "wave2pilot", "1.0"),
+    (19, "ffs-ee-thefamilyandfertilitysurvey", "ffs", "EE", "thefamilyandfertilitysurvey", ""),
+    (20, "teaching-xt-advanced", "teaching", "XT", "advanced", "1.0"),
+]
+
+
+def catalogue():
+    return [dict(id=i, dataset_id=ds, collection=c, country=cc, wave=w, version=v, filename=f"{ds}.zip",
+                 sha256=H + str(i % 10), download_url=f"/api/v1/files/{i}/download?sha256={H}{i % 10}",
+                 can_download=i != 13) for i, ds, c, cc, w, v in CATALOGUE]
+
+
+def described(found):
+    """What the catalogue stores of each dataset: parse.describe and the folder and stem of parse.naming."""
+    out = {}
+    for slug, d in found.items():
+        p = parse.describe(slug, d)
+        rel_dir, stem = parse.naming(p, slug, d["version"] or p["version"])
+        out[slug] = dict(p, rel_dir=rel_dir, stem=stem)
+    return out
+
+
 def write(path, obj):
     path = HERE / path
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -25,6 +58,7 @@ def write(path, obj):
 
 def main():
     write("api/files.json", t.files())  # the API's answer: GET /api/v1/files
+    write("api/catalogue.json", catalogue())
     slugs = ["ggs2-at-wave1", "ggs2-at-wave1-v1-0", "ggs2-se-wave1register", "upcoming-ggs2-fr-wave1",
              "ffs-us-thefamilyandfertilitysurvey", "hh-harmonized-histories", "other-nkps", "weird",
              "teaching-xt-starter", "ggs2-cz-wave2pilot-v1-0-1"]
@@ -34,7 +68,9 @@ def main():
         rel_dir, stem = parse.naming(p, s, p["version"])
         parsed[s] = dict(p, rel_dir=rel_dir, stem=stem)
     found, skipped = parse.parse_files(t.files())
-    write("expected/parse.json", dict(slugs=parsed, files=dict(datasets=found, skipped=skipped)))
+    more = parse.parse_files(catalogue())[0]
+    write("expected/parse.json", dict(slugs=parsed, files=dict(datasets=found, skipped=skipped),
+                                      described=described({**found, **more})))
 
     case = []
     for name, var, values in [

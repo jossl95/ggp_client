@@ -8,7 +8,7 @@ FIELDS = ("project", "round", "wave", "country", "ids", "all_versions")  # the a
 
 def add_arguments(ap):
     """The filter options of the command line."""
-    ap.add_argument("--project", nargs="+", default=[], help="ggs, ffs, hh, other, teaching (default: all)")
+    ap.add_argument("--project", nargs="+", default=[], help="ggs, ffs, hh, additional, teaching (default: all)")
     ap.add_argument("--round", nargs="+", default=[], help="1 or 2, or i, ii (default: all)")
     ap.add_argument("--wave", nargs="+", default=[], help="w1 w2 pilot ... (default: all)")
     ap.add_argument("--country", nargs="+", default=[], help="country codes, e.g. nl at (default: all)")

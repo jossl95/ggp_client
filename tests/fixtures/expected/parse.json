@@ -1,67 +1,268 @@
 {
+ "described": {
+  "additional-country-35-nkps": {
+   "country": "",
+   "key": "additional",
+   "project": "ADDITIONAL",
+   "rel_dir": "additional/nkps",
+   "round": null,
+   "series": "ADDITIONAL",
+   "stem": "additional_nkps",
+   "upcoming": false,
+   "version": null,
+   "wave": "nkps"
+  },
+  "additional-country-40-ggppushtowebpilot-77": {
+   "country": "",
+   "key": "additional",
+   "project": "ADDITIONAL",
+   "rel_dir": "additional/ggppushtowebpilot",
+   "round": null,
+   "series": "ADDITIONAL",
+   "stem": "additional_ggppushtowebpilot",
+   "upcoming": false,
+   "version": null,
+   "wave": "ggppushtowebpilot"
+  },
+  "ffs-ee-thefamilyandfertilitysurvey": {
+   "country": "EE",
+   "key": "ffs",
+   "project": "FFS",
+   "rel_dir": "ffs/ee",
+   "round": null,
+   "series": "FFS",
+   "stem": "ffs_ee",
+   "upcoming": false,
+   "version": null,
+   "wave": ""
+  },
+  "ffs-us-thefamilyandfertilitysurvey": {
+   "country": "US",
+   "key": "ffs",
+   "project": "FFS",
+   "rel_dir": "ffs/us",
+   "round": null,
+   "series": "FFS",
+   "stem": "ffs_us",
+   "upcoming": false,
+   "version": null,
+   "wave": ""
+  },
+  "ggs1-country-10-wave1": {
+   "country": "COUNTRY-10",
+   "key": "ggs1",
+   "project": "GGS",
+   "rel_dir": "ggs-i/w1/country-10",
+   "round": 1,
+   "series": "GGS-I",
+   "stem": "ggs1_w1_country-10_v4.3",
+   "upcoming": false,
+   "version": null,
+   "wave": "w1"
+  },
+  "ggs1-country-10-wave2": {
+   "country": "COUNTRY-10",
+   "key": "ggs1",
+   "project": "GGS",
+   "rel_dir": "ggs-i/w2/country-10",
+   "round": 1,
+   "series": "GGS-I",
+   "stem": "ggs1_w2_country-10_v1.3",
+   "upcoming": false,
+   "version": null,
+   "wave": "w2"
+  },
+  "ggs1-country-19-wave2": {
+   "country": "COUNTRY-19",
+   "key": "ggs1",
+   "project": "GGS",
+   "rel_dir": "ggs-i/w2/country-19",
+   "round": 1,
+   "series": "GGS-I",
+   "stem": "ggs1_w2_country-19_v1.3",
+   "upcoming": false,
+   "version": null,
+   "wave": "w2"
+  },
+  "ggs1-pl-additionaldatasets": {
+   "country": "PL",
+   "key": "ggs1",
+   "project": "GGS",
+   "rel_dir": "ggs-i/additionaldatasets/pl",
+   "round": 1,
+   "series": "GGS-I",
+   "stem": "ggs1_additionaldatasets_pl_v1.0",
+   "upcoming": false,
+   "version": null,
+   "wave": "additionaldatasets"
+  },
+  "ggs2-at-wave1": {
+   "country": "AT",
+   "key": "ggs2",
+   "project": "GGS",
+   "rel_dir": "ggs-ii/w1/at",
+   "round": 2,
+   "series": "GGS-II",
+   "stem": "ggs2_w1_at_v1.1",
+   "upcoming": false,
+   "version": null,
+   "wave": "w1"
+  },
+  "ggs2-at-wave1-v1-0": {
+   "country": "AT",
+   "key": "ggs2",
+   "project": "GGS",
+   "rel_dir": "ggs-ii/w1/at",
+   "round": 2,
+   "series": "GGS-II",
+   "stem": "ggs2_w1_at_v1.0",
+   "upcoming": false,
+   "version": "1.0",
+   "wave": "w1"
+  },
+  "ggs2-cz-wave2pilot": {
+   "country": "CZ",
+   "key": "ggs2",
+   "project": "GGS",
+   "rel_dir": "ggs-ii/w2/pilot/cz",
+   "round": 2,
+   "series": "GGS-II",
+   "stem": "ggs2_w2pilot_cz_v1.0",
+   "upcoming": false,
+   "version": null,
+   "wave": "w2pilot"
+  },
+  "ggs2-nl-wave1": {
+   "country": "NL",
+   "key": "ggs2",
+   "project": "GGS",
+   "rel_dir": "ggs-ii/w1/nl",
+   "round": 2,
+   "series": "GGS-II",
+   "stem": "ggs2_w1_nl_v2.0",
+   "upcoming": false,
+   "version": null,
+   "wave": "w1"
+  },
+  "hh-country-33-part1": {
+   "country": "",
+   "key": "hh",
+   "project": "HH",
+   "rel_dir": "hh/part1",
+   "round": null,
+   "series": "HH",
+   "stem": "hh_part1",
+   "upcoming": false,
+   "version": null,
+   "wave": "part1"
+  },
+  "teaching-xt-advanced": {
+   "country": "XT",
+   "key": "teaching",
+   "project": "TEACHING",
+   "rel_dir": "teaching/advanced/xt",
+   "round": null,
+   "series": "TEACHING",
+   "stem": "teaching_advanced_xt_v1.0",
+   "upcoming": false,
+   "version": null,
+   "wave": "advanced"
+  },
+  "teaching-xt-starter": {
+   "country": "XT",
+   "key": "teaching",
+   "project": "TEACHING",
+   "rel_dir": "teaching/starter/xt",
+   "round": null,
+   "series": "TEACHING",
+   "stem": "teaching_starter_xt_v1.0",
+   "upcoming": false,
+   "version": null,
+   "wave": "starter"
+  }
+ },
  "files": {
   "datasets": {
    "ffs-us-thefamilyandfertilitysurvey": {
     "colectica_url": null,
     "collected_from": null,
     "collected_to": null,
+    "collection": "ffs",
+    "country": "US",
     "country_name": null,
+    "dataset_id": "ffs-us-thefamilyandfertilitysurvey",
     "files": [
      {
+      "can_download": true,
       "download_id": 7,
       "label": "ffs-us-thefamilyandfertilitysurvey-ffs-usa.zip",
-      "sha256": "7312aebe5df70dfad67f09211c6ec7bb942473719957c20173c5f50bd2e45901",
+      "sha256": "82357f20451cc9efd55186d4cdf269f18e60b4605d3f793c29c7f896337d8a56",
       "size_mb": null,
-      "url": "https://www.ggp-i.org/api/v1/files/7/download?sha256=7312aebe5df70dfad67f09211c6ec7bb942473719957c20173c5f50bd2e45901"
+      "url": "https://www.ggp-i.org/api/v1/files/7/download?sha256=82357f20451cc9efd55186d4cdf269f18e60b4605d3f793c29c7f896337d8a56"
      }
     ],
     "page_url": "https://www.ggp-i.org/api/v1/datasets/ffs-us-thefamilyandfertilitysurvey/latest",
     "title": null,
-    "version": null
+    "version": null,
+    "wave": "thefamilyandfertilitysurvey"
    },
    "ggs2-at-wave1": {
     "colectica_url": null,
     "collected_from": null,
     "collected_to": null,
+    "collection": "ggs2",
+    "country": "AT",
     "country_name": null,
+    "dataset_id": "ggs2-at-wave1",
     "files": [
      {
+      "can_download": true,
       "download_id": 95,
       "label": "ggs2-at-wave1-v1-1.zip",
-      "sha256": "0467897476d25341ac47767994ee3c72921b618ee56f3900f6dd8071762556c6",
+      "sha256": "464d57e27c533aab81ef7cecad586bffe02eaa9b56aeaeef1fc5ad9a0ec5f956",
       "size_mb": null,
-      "url": "https://www.ggp-i.org/api/v1/files/95/download?sha256=0467897476d25341ac47767994ee3c72921b618ee56f3900f6dd8071762556c6"
+      "url": "https://www.ggp-i.org/api/v1/files/95/download?sha256=464d57e27c533aab81ef7cecad586bffe02eaa9b56aeaeef1fc5ad9a0ec5f956"
      }
     ],
     "page_url": "https://www.ggp-i.org/api/v1/datasets/ggs2-at-wave1/latest",
     "title": null,
-    "version": "1.1"
+    "version": "1.1",
+    "wave": "wave1"
    },
    "ggs2-at-wave1-v1-0": {
     "colectica_url": null,
     "collected_from": null,
     "collected_to": null,
+    "collection": "ggs2",
+    "country": "AT",
     "country_name": null,
+    "dataset_id": "ggs2-at-wave1",
     "files": [
      {
+      "can_download": true,
       "download_id": 41,
       "label": "ggs2-at-wave1-v1-0.zip",
-      "sha256": "909ab51840fd7c31bcb627eb47e7879014be390e2f29b7973ffaf98d9f68267e",
+      "sha256": "1ea513ee98e1e139e2d3f5a77655ce27b3a8ca5e210a28c22df2ac8f0b7ca49c",
       "size_mb": null,
-      "url": "https://www.ggp-i.org/api/v1/files/41/download?sha256=909ab51840fd7c31bcb627eb47e7879014be390e2f29b7973ffaf98d9f68267e"
+      "url": "https://www.ggp-i.org/api/v1/files/41/download?sha256=1ea513ee98e1e139e2d3f5a77655ce27b3a8ca5e210a28c22df2ac8f0b7ca49c"
      }
     ],
     "page_url": "https://www.ggp-i.org/api/v1/datasets/ggs2-at-wave1/v1.0",
     "title": null,
-    "version": "1.0"
+    "version": "1.0",
+    "wave": "wave1"
    },
    "ggs2-nl-wave1": {
     "colectica_url": null,
     "collected_from": null,
     "collected_to": null,
+    "collection": "ggs2",
+    "country": "NL",
     "country_name": null,
+    "dataset_id": "ggs2-nl-wave1",
     "files": [
      {
+      "can_download": false,
       "download_id": 96,
       "label": "ggs2-nl-wave1-v2-0.zip",
       "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
@@ -71,36 +272,43 @@
     ],
     "page_url": "https://www.ggp-i.org/api/v1/datasets/ggs2-nl-wave1/latest",
     "title": null,
-    "version": "2.0"
+    "version": "2.0",
+    "wave": "wave1"
    },
    "teaching-xt-starter": {
     "colectica_url": null,
     "collected_from": null,
     "collected_to": null,
+    "collection": "teaching",
+    "country": "XT",
     "country_name": null,
+    "dataset_id": "teaching-xt-starter",
     "files": [
      {
+      "can_download": true,
       "download_id": 117,
       "label": "part1.zip",
-      "sha256": "9034e396369b6d4bea8f145294e83acc8fefc112bce25520372aa2fb9509da72",
+      "sha256": "0088f23fc9f8e7c9f07f5dbb3924d3b8f153ba63ba58a2745570bfb10d6daf29",
       "size_mb": null,
-      "url": "https://www.ggp-i.org/api/v1/files/117/download?sha256=9034e396369b6d4bea8f145294e83acc8fefc112bce25520372aa2fb9509da72"
+      "url": "https://www.ggp-i.org/api/v1/files/117/download?sha256=0088f23fc9f8e7c9f07f5dbb3924d3b8f153ba63ba58a2745570bfb10d6daf29"
      },
      {
+      "can_download": true,
       "download_id": 150,
       "label": "part2.zip",
-      "sha256": "283d3f4bccae034eac36e147a315c531e52eaf95aecb25a1e2d0bc96c07def1c",
+      "sha256": "4655585d4e5c933bd95e3cf72bfd4b8b55ba0a7b0d0a85f7f51dd286869c7c48",
       "size_mb": null,
-      "url": "https://www.ggp-i.org/api/v1/files/150/download?sha256=283d3f4bccae034eac36e147a315c531e52eaf95aecb25a1e2d0bc96c07def1c"
+      "url": "https://www.ggp-i.org/api/v1/files/150/download?sha256=4655585d4e5c933bd95e3cf72bfd4b8b55ba0a7b0d0a85f7f51dd286869c7c48"
      }
     ],
     "page_url": "https://www.ggp-i.org/api/v1/datasets/teaching-xt-starter/latest",
     "title": null,
-    "version": "1.0"
+    "version": "1.0",
+    "wave": "starter"
    }
   },
   "skipped": {
-   "../evil 1.0 (file 98)": "dataset id or version is not a safe folder name",
+   "../evil 1.0 (file 98)": "dataset id, version, collection, wave or country is not a safe folder name",
    "ggs2-fr-wave1 1.0 (file 99)": "no checksum-pinned download link yet (awaiting verification)"
   }
  },
