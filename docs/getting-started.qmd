@@ -22,7 +22,7 @@ export GGP_API_KEY="..."
 
 `ggpClient` reads it from there, else from a `.env` file (`GGP_API_KEY=...`) in the working directory;
 `ggpClient(api_key=...)` overrides both. Without a key, `sync` still lists the public catalogue. `sync` lists every file; only those your key may download (the API's `can_download`: you have an approved data
-agreement for it) are in the rows that `download` works on. The others are named in a warning after `sync`.
+agreement for it) are in the rows that `download` works on. The others are named in a warning when `download` chooses them.
 A key the API does not accept stops `sync` with an `ApiKeyError`.
 
 ::: {.callout-warning}
