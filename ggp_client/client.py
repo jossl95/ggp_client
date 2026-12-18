@@ -251,8 +251,9 @@ class ggpClient:
         (another ext, or metadata) downloads it again and adds the missing files to the folder.
         Files that already exist are never overwritten, unless the client was made with force=True.
         FFS: the .dat, .sps and .tbl files are kept under root, as ffs/<cc>/<stem>.dat etc., and the data is converted
-        (processing.convert), with variable and value labels, to data_dir/download/processed/ffs/<cc>/converted_data.<ext>:
-        dta and/or sav as ext names them, else dta.
+        (processing.convert), with variable and value labels, to
+        data_dir/download/processed/ffs/<cc>/converted_data_<dataset-stem>.<ext>: dta and/or sav as ext names them,
+        else dta.
         Returns (done, skipped, [(slug, error)]).
         """
         if rows is None:

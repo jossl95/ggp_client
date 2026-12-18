@@ -18,8 +18,8 @@ its labels (dta and sav):
 download/raw/ggs-ii/w1/at/ggs2_w1_at_v1.1.dta ->
     download/processed/ggs-ii/w1/at/ggs2_w1_at_v1.1.parquet and ggs2_w1_at_v1.1.meta.json
 A file that comes in several types (dta, sav and csv of one dataset) is read once, in the order of read.FORMATS.
-FFS is read from its converted_data.dta/.sav, which the download puts in download/processed/ffs/<cc>/ already;
-a country without one is read from the raw .sps/.dat.
+FFS is read from its converted_data_<dataset-stem>.dta/.sav, which the download puts in
+download/processed/ffs/<cc>/ already; a country without one is read from the raw .sps/.dat.
 Added columns: ggp_project, ggp_round, ggp_series, ggp_wave, ggp_country, ggp_version, ggp_file.
 Variable names are lower case in the parquet and in its meta.json (DEM01 becomes dem01); the raw downloads keep the
 portal's names. An existing parquet (and meta.json) is kept unless force, or unless it still has upper-case names
@@ -307,10 +307,9 @@ def unpack(archive, filename, dest, stem, ext, metadata, convert_to=(), force=Fa
     archive holds several of one type (Estonia) the original name is added: <stem>_est_f.dat. The .sps is
     rewritten: $ in names becomes _, FILE= names the renamed .dat; in the .tbl a $ inside a name (IND01$01)
     becomes _ too. Documents (metadata) keep their names.
-    With convert_to the data is also saved as converted_data.<ext>, in convert_dir (default: dest).
+    With convert_to the data is also saved as converted_data_<dataset-stem>.<ext>, in convert_dir (default: dest).
     Existing files are kept unless force. Returns the number of matching files.
     """
-    # shortcut: two versions of one country would share converted_data.*; the portal has one per country
     dest = Path(dest)
     dest.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=dest.parent, prefix=".unpack-") as tmp:
@@ -318,7 +317,7 @@ def unpack(archive, filename, dest, stem, ext, metadata, convert_to=(), force=Fa
         n = extract.unpack_file(archive, filename, tmp, set(ext) | RAW, metadata, force=True)
         if n and convert_to:
             Path(convert_dir or dest).mkdir(parents=True, exist_ok=True)
-            n += convert(tmp, convert_to, CONVERTED, force, out_dir=Path(convert_dir or dest))
+            n += convert(tmp, convert_to, f"{CONVERTED}_{stem}", force, out_dir=Path(convert_dir or dest))
         files = sorted(p for p in tmp.rglob("*") if p.is_file())
         count = collections.Counter(p.suffix.lower() for p in files)
         for sps in (p for p in files if p.suffix.lower() == ".sps"):
@@ -346,6 +345,18 @@ def datafiles(folder, types=read.FORMATS):
     return sorted(best.values())
 
 
+def owned_files(files, base):
+    """Files belonging to base, excluding another dataset release whose suffix starts with _v<version>."""
+    base = base.lower()
+    out = []
+    for path in files:
+        stem = path.stem.lower()
+        extra = stem[len(base):]
+        if stem == base or (stem.startswith(base + "_") and not re.match(r"^_v\d+(?:\.\d+)*(?:_|$)", extra)):
+            out.append(path)
+    return out
+
+
 def own_files(root, lp):
     """The datafiles of a download: lp is <country folder>/<file stem>, its files <stem>.dta, <stem>_x.dta, ...
 
@@ -354,8 +365,7 @@ def own_files(root, lp):
     p = Path(root) / lp
     if p.is_dir():
         return datafiles(p)
-    # shortcut: a stem without version (ggs2_w1_at) also takes ggs2_w1_at_v1.0.*; the portal gives every dataset one
-    return [f for f in datafiles(p.parent) if f.stem.lower() == p.name or f.stem.lower().startswith(p.name + "_")]
+    return owned_files(datafiles(p.parent), p.name)
 
 
 def sources(r, root, out):
@@ -367,7 +377,10 @@ def sources(r, root, out):
     if not lp:
         return []
     folder = out / lp if (root / lp).is_dir() else (out / lp).parent
-    conv = [p for p in datafiles(folder, read.LABELLED) if p.name.lower().startswith(CONVERTED)]
+    candidates = datafiles(folder, read.LABELLED)
+    conv = owned_files(candidates, f"{CONVERTED}_{Path(lp).name}")
+    if not conv:  # files made before converted names included the dataset stem
+        conv = [p for p in candidates if p.stem.lower() == CONVERTED]
     return [(p, p.relative_to(out if conv else root)) for p in conv or own_files(root, lp)]
 
 

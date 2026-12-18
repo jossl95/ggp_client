@@ -5,6 +5,7 @@ rounds 1 and 2, FFS and the teaching datasets. It indexes the catalogue, downloa
 converts them to parquet with their labels, and stacks the countries of each round and wave into one dataset.
 
 Documentation: **https://jossl95.github.io/ggp_client/** (source in [`docs/`](docs/), built with Quarto).
+Release notes: [`CHANGELOG.md`](CHANGELOG.md).
 
 This is the Python version. The R package [ggpclientR](https://github.com/jossl95/ggpclientR)
 ([docs](https://jossl95.github.io/ggpclientR/)) does the same steps, with the same folders and the same files, without
@@ -121,8 +122,10 @@ df = read("data/download/consolidated/ggs-ii_w1.parquet")
 ## Other data
 
 - **FFS** comes as fixed-width `.dat` with SPSS syntax (`.sps`) and frequency tables (`.tbl`), kept in
-  `download/raw/ffs/<cc>/`. The download also converts it, with labels, to `download/processed/ffs/<cc>/converted_data.dta`
-  (`--ext sav` for `.sav`). In SPSS you can run the `.sps` itself. One dataset by hand: `ggp-client convert AUSTRIA.SPS --ext dta`.
+  `download/raw/ffs/<cc>/`. The download also converts it, with labels, to
+  `download/processed/ffs/<cc>/converted_data_<dataset-stem>.dta` (`--ext sav` for `.sav`). Versioned releases use
+  distinct converted files. In SPSS you can run the `.sps` itself. One dataset by hand:
+  `ggp-client convert AUSTRIA.SPS --ext dta`.
 - **Versions**: the newest release of a dataset is the dataset itself (`ggs2-at-wave1`); older releases are
   listed as `ggs2-at-wave1-v1-0` and selected with `--all-versions`. `catalogue.sqlite` keeps each file's download
   link and `sha256`: save them with your analysis to document exactly which bytes you used.
@@ -136,6 +139,8 @@ df = read("data/download/consolidated/ggs-ii_w1.parquet")
   is rebuilt by itself when its countries or input files change.
 - Every step is logged to `data/ggp_client.log`. The API key never is.
 - The API allows 60 downloads a minute; a download that hits the limit waits and is tried again.
+- Archive extraction is limited to 8 GiB per member and 32 GiB in total across nested archives. Advanced users can
+  pass a custom `ExtractionBudget` to the low-level extraction functions for a known larger archive.
 - A catalogue made by version 0.2 (from the portal's web pages) works on: run `sync` once to add the checksums.
   `data/.session.json` from the old e-mailed login is no longer used and can be deleted.
 - Three GGS-I files (Australia waves 1 and 2, Norway wave 1) gave "404 Not Found" on the old portal itself.

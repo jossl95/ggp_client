@@ -16,7 +16,7 @@ Estonia ships ready-made `.SAV` files instead of a `.SPS`; Greece has no `.TBL` 
 ## Download and conversion
 
 ```bash
-ggp-client download   --project ffs --country at     # raw files, plus converted_data.dta
+ggp-client download   --project ffs --country at     # raw files, plus converted_data_ffs_at.dta
 ggp-client download   --project ffs --ext sav        # converted to sav instead
 ggp-client preprocess --project ffs                  # parquet + meta.json from the converted file
 ```
@@ -25,13 +25,15 @@ ggp-client preprocess --project ffs                  # parquet + meta.json from 
 data/download/raw/ffs/at/ffs_at.dat                    the raw files, renamed after the dataset
 data/download/raw/ffs/at/ffs_at.sps
 data/download/raw/ffs/at/ffs_at.tbl
-data/download/processed/ffs/at/converted_data.dta      converted, with variable and value labels
-data/download/processed/ffs/at/converted_data.parquet  after preprocess
-data/download/processed/ffs/at/converted_data.meta.json
+data/download/processed/ffs/at/converted_data_ffs_at.dta      converted, with variable and value labels
+data/download/processed/ffs/at/converted_data_ffs_at.parquet  after preprocess
+data/download/processed/ffs/at/converted_data_ffs_at.meta.json
 ```
 
 FFS converts to `.dta` (default) or `.sav`, the formats that hold labels. Estonia has two samples and a total, so
-its names get the sample added (`ffs_ee_est_f.dat`, `converted_data_est_f.dta`). One dataset by hand, outside the
+its names get the sample added (`ffs_ee_est_f.dat`, `converted_data_ffs_ee_est_f.dta`). The dataset stem is part of
+every converted filename, so two releases of one country cannot overwrite or reuse each other. Existing
+single-version `converted_data.dta` files remain readable as a legacy fallback. One dataset by hand, outside the
 catalogue: `ggp-client convert AUSTRIA.SPS --ext dta sav`.
 
 What the conversion does:
@@ -56,7 +58,7 @@ R has no reader for SPSS syntax, so read the converted file with haven:
 
 ```r
 library(haven)
-ffs <- read_dta("data/download/processed/ffs/at/converted_data.dta")
+ffs <- read_dta("data/download/processed/ffs/at/converted_data_ffs_at.dta")
 table(as_factor(ffs$RESID))      # value labels as factor levels
 attr(ffs$V917, "label")          # "Religion respondent"
 ```
@@ -67,6 +69,6 @@ With `--ext sav`, `read_sav(..., user_na = TRUE)` also keeps 98 and the like as 
 
 ```python
 from ggp_client import read
-df = read.read("data/download/processed/ffs/at/converted_data.dta")   # polars DataFrame
+df = read.read("data/download/processed/ffs/at/converted_data_ffs_at.dta")   # polars DataFrame
 df = read.read("data/download/raw/ffs/at/ffs_at.sps")                 # or straight from the raw files
 ```

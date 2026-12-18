@@ -108,6 +108,9 @@ Existing files are never overwritten, so your own changes survive; asking for mo
 or `metadata=True`) adds the missing files. A download with no matching file is reported as failed and leaves
 nothing behind.
 
+Archive extraction is limited to 8 GiB per member and 32 GiB in total across nested archives. This prevents a
+malformed or unexpectedly expanding archive from exhausting the disk.
+
 ## Then
 
 ```python

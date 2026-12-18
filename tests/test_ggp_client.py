@@ -189,6 +189,74 @@ def test_7z_archives_like_the_portal_serves(tmp_path):
     assert not list(tmp_path.rglob("*.part.*")) and not list((tmp_path / "a").rglob("*.part"))
 
 
+def test_archive_extraction_limits_members_and_nested_total(tmp_path):
+    member = tmp_path / "member.zip"
+    member.write_bytes(make_zip({"large.dta": b"x" * 20}))
+    budget = extract.ExtractionBudget(member_limit=10, total_limit=1000)
+    with pytest.raises(ValueError, match="member.*exceeds the extraction limit"):
+        extract.unpack_dataset(member, "member.zip", tmp_path / "member", "dataset", {"dta"}, False,
+                               budget=budget)
+    assert not (tmp_path / "member").exists()
+
+    total = tmp_path / "total.zip"
+    total.write_bytes(make_zip({"a.dta": b"a" * 8, "b.dta": b"b" * 8}))
+    budget = extract.ExtractionBudget(member_limit=1000, total_limit=12)
+    with pytest.raises(ValueError, match="total limit"):
+        extract.unpack_dataset(total, "total.zip", tmp_path / "total", "dataset", {"dta"}, False,
+                               budget=budget)
+    assert not (tmp_path / "total").exists()
+
+    inner = make_zip({"nested.dta": b"n" * 10})
+    nested = tmp_path / "nested.zip"
+    nested.write_bytes(make_zip({"inner.zip": inner}))
+    budget = extract.ExtractionBudget(member_limit=10000, total_limit=len(inner) + 5)
+    with pytest.raises(ValueError, match="total limit"):
+        extract.unpack_dataset(nested, "nested.zip", tmp_path / "nested", "dataset", {"dta"}, False,
+                               budget=budget)
+    assert not (tmp_path / "nested").exists() and not list(tmp_path.glob(".unpack-*"))
+
+
+def test_datafile_collisions_use_parent_paths_or_fail_before_moving(tmp_path):
+    collision = tmp_path / "collision.zip"
+    collision.write_bytes(make_zip({"A/x.dta": b"a", "B/x.dta": b"b"}))
+    assert extract.unpack_dataset(collision, "collision.zip", tmp_path / "out", "dataset", {"dta"}, False) == 2
+    assert tree(tmp_path / "out") == ["dataset_x_a.dta", "dataset_x_b.dta"]
+
+    ambiguous = tmp_path / "ambiguous.zip"
+    ambiguous.write_bytes(make_zip({"A-B/x.dta": b"a", "A B/x.dta": b"b"}))
+    with pytest.raises(ValueError, match="map to the same destination"):
+        extract.unpack_dataset(ambiguous, "ambiguous.zip", tmp_path / "bad", "dataset", {"dta"}, False)
+    assert not (tmp_path / "bad").exists()
+
+
+def test_file_discovery_keeps_dataset_versions_separate_and_reads_legacy_ffs(tmp_path):
+    raw = tmp_path / "raw/ggs-ii/pilot/cz"
+    raw.mkdir(parents=True)
+    for name in ("ggs2_pilot_cz.dta", "ggs2_pilot_cz_part.dta", "ggs2_pilot_cz_v0.3.dta",
+                 "ggs2_pilot_cz_v0.3_part.dta", "ggs2_pilot_cz_v0.3.sav", "ggs2_pilot_cz_v0.2.dta"):
+        (raw / name).write_bytes(b"x")
+    assert [p.name for p in processing.own_files(tmp_path / "raw", "ggs-ii/pilot/cz/ggs2_pilot_cz_v0.3")] == [
+        "ggs2_pilot_cz_v0.3.dta", "ggs2_pilot_cz_v0.3_part.dta"]
+    assert [p.name for p in processing.own_files(tmp_path / "raw", "ggs-ii/pilot/cz/ggs2_pilot_cz")] == [
+        "ggs2_pilot_cz.dta", "ggs2_pilot_cz_part.dta"]
+
+    converted = tmp_path / "processed/ffs/us"
+    converted.mkdir(parents=True)
+    for name in ("converted_data_ffs_us_v1.0.dta", "converted_data_ffs_us_v2.0.dta", "converted_data.dta"):
+        (converted / name).write_bytes(b"x")
+    def row(lp):
+        return {"local_path": lp}
+
+    assert [p.name for p, _ in processing.sources(row("ffs/us/ffs_us_v1.0"), tmp_path / "raw",
+                                                   tmp_path / "processed")] == [
+        "converted_data_ffs_us_v1.0.dta"]
+    assert [p.name for p, _ in processing.sources(row("ffs/us/ffs_us_v2.0"), tmp_path / "raw",
+                                                   tmp_path / "processed")] == [
+        "converted_data_ffs_us_v2.0.dta"]
+    assert [p.name for p, _ in processing.sources(row("ffs/us/ffs_us"), tmp_path / "raw",
+                                                   tmp_path / "processed")] == ["converted_data.dta"]
+
+
 def test_sync_download_select(tmp_path):
     con = db.connect(tmp_path / "catalogue.sqlite")
 
@@ -234,7 +302,7 @@ def test_sync_download_select(tmp_path):
     ffs_dir, conv_dir = tmp_path / "dl/ffs/us", tmp_path / "download/processed/ffs/us"
     assert tree(at_dir) == ["ggs2_w1_at_v1.1.dta", "ggs2_w1_at_v1.1.sav"]
     assert tree(ffs_dir) == ["ffs_us.dat", "ffs_us.sps", "ffs_us.tbl"]  # FFS: raw here
-    assert tree(conv_dir) == ["converted_data.dta"]  # and converted (dta by default) in download/processed
+    assert tree(conv_dir) == ["converted_data_ffs_us.dta"]  # converted (dta by default) in download/processed
     sps = (ffs_dir / "ffs_us.sps").read_bytes().decode("latin-1")  # rewritten: names with _, FILE= the new .dat
     assert sps.startswith("DATA LIST FILE='ffs_us.dat' records=2\r\n")
     assert "V004_01  15-16" in sps and "\r\n V005_01\r\n" in sps and '"Caseweight in US$"' in sps
@@ -260,7 +328,7 @@ def test_sync_download_select(tmp_path):
         assert again(ext="dta") == (0, 4)  # a subset for the others; FFS already has its dta
         assert again(ext="csv") == (0, 4)  # FFS converts to dta or sav only: csv means its default dta
         assert again(ext="sav") == (1, 3)  # FFS converted to sav as well
-        assert tree(conv_dir) == ["converted_data.dta", "converted_data.sav"]
+        assert tree(conv_dir) == ["converted_data_ffs_us.dta", "converted_data_ffs_us.sav"]
         (at_dir / "ggs2_w1_at_v1.1.dta").write_bytes(b"my edits")
         assert again(metadata=True) == (4, 0)
         assert (at_dir / "ggs2_w1_at_v1.1.dta").read_bytes() == b"my edits"  # fetched again for the docs: existing file kept
@@ -272,7 +340,7 @@ def test_sync_download_select(tmp_path):
         assert (at_dir / "ggs2_w1_at_v1.1.dta").read_bytes() == b"dta"
         shutil.rmtree(ffs_dir)  # raw files deleted by hand: downloaded again
         assert again() == (1, 3) and again(ext="dta") == (0, 4)  # no ext converts to dta too
-        assert "ffs_us.dat" in tree(ffs_dir) and "converted_data.dta" in tree(conv_dir)
+        assert "ffs_us.dat" in tree(ffs_dir) and "converted_data_ffs_us.dta" in tree(conv_dir)
     finally:
         del os.environ["GGP_API_KEY"]
 
@@ -342,7 +410,7 @@ def test_the_key_goes_to_the_api_only(tmp_path):
     seen = []
 
     def spy(req):
-        seen.append((req.url.host, req.headers.get("authorization")))
+        seen.append((req.url.host, req.headers.get("authorization"), req.headers.get("user-agent")))
         return handler(req)
 
     async def go():
@@ -352,7 +420,8 @@ def test_the_key_goes_to_the_api_only(tmp_path):
 
     done, _, bad = asyncio.run(go())
     assert done == 0 and "no checksum-pinned download link" in bad[0][1]
-    assert seen == [("www.ggp-i.org", f"Bearer {KEY}")]  # the listing only: nothing was sent to evil.example
+    assert seen == [("www.ggp-i.org", f"Bearer {KEY}", "ggp-client/0.5.0")]
+    # The listing only: neither the key nor any request was sent to evil.example.
 
 
 def test_client_holds_con_and_filtered_rows(tmp_path):
@@ -482,12 +551,14 @@ def test_read_preprocess_and_consolidate(tmp_path):
     pyreadstat.write_sav(pd.DataFrame({"id": [9], "age": [99]}), at / "AT.sav")  # the same file: dta is read
     pl.DataFrame({"id": [3], "age": ["n/a"], "x": [1.5], "dem07_1801": [5], "att12_2101": [7]}).write_csv(nl / "NL.csv")
     (ffs / "ffs_us.sps").write_text("raw"), (pre / "ffs/us").mkdir(parents=True)
-    pyreadstat.write_dta(pd.DataFrame({"V1": [1]}), pre / "ffs/us/converted_data.dta", column_labels=["Age"])
-    ffs_row = dict(project="FFS", round=None, series="FFS", wave="", country="US", version="1", local_path="ffs/us")
+    pyreadstat.write_dta(pd.DataFrame({"V1": [1]}), pre / "ffs/us/converted_data_ffs_us.dta", column_labels=["Age"])
+    ffs_row = dict(project="FFS", round=None, series="FFS", wave="", country="US", version="1",
+                   local_path="ffs/us/ffs_us")
     assert [(p.name, str(rel)) for p, rel in processing.sources(ffs_row, root, pre)] == [
-        ("converted_data.dta", "ffs/us/converted_data.dta")]  # the labelled copy in processed, not the raw .sps
+        ("converted_data_ffs_us.dta", "ffs/us/converted_data_ffs_us.dta")]  # labelled copy, not raw .sps
     assert processing.preprocess([ffs_row], root, pre) == (1, 0, [])  # parquet and meta.json next to the dta
-    assert tree(pre / "ffs/us") == ["converted_data.dta", "converted_data.meta.json", "converted_data.parquet"]
+    assert tree(pre / "ffs/us") == ["converted_data_ffs_us.dta", "converted_data_ffs_us.meta.json",
+                                     "converted_data_ffs_us.parquet"]
     assert processing.preprocess([ffs_row], root, pre) == (0, 1, [])  # its own parquet is not a source
     rows = [dict(project="GGS", round=2, series="GGS-II", wave="w1", country=cc, version="1",
                  local_path=str(d.relative_to(root).parent if cc == "AT" else d.relative_to(root)))
