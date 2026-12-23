@@ -1,9 +1,11 @@
 """Citations: those on the GGP website's citation guidelines page, the DOIs on DataCite, the study description on a
 dataset's own page (GGP takes it from Colectica), and a citation made of these. No network, no database."""
+import csv
 import re
 from datetime import datetime
 from html import unescape
 from html.parser import HTMLParser
+from pathlib import Path
 
 PAGE_URL = "/data/citation-guidelines/"
 # shortcut: one page of at most 1000 DOIs (52 in December 2026), follow links.next when there are more
@@ -108,14 +110,25 @@ def parse_dataset(html):
                 collected_from=_date(start), collected_to=_date(end))
 
 
-def generate(r, datacite):
+def study_authors():
+    """The creators of the studies on Colectica, for the releases without a citation: {release: dict(authors, year)}.
+
+    Colectica needs a login, so they are in authors.csv (the R package has the same file). Its date is that of the first
+    release: later ones have no year."""
+    # shortcut: read by hand on 23 December 2026, add a row when a new release has no citation
+    with open(Path(__file__).with_name("authors.csv"), encoding="utf-8", newline="") as f:
+        return {(int(r["round"]), r["wave"], r["country"], r["version"]): r for r in csv.DictReader(f)}
+
+
+def generate(r, known):
     """A citation of catalogue row r in the format of the page's, or None if its dataset page has not been read.
 
-    Authors, year and DOI are DataCite's. Without a DOI neither is known (they are never guessed): the programme is the
-    author, there is no date (n.d.), and the link is the dataset's page, where the DOIs lead as well."""
+    Authors, year and DOI are those in known, by release (parse_datacite, study_authors). They are never guessed: without
+    authors the programme is the author, without a year there is no date (n.d.), and without a DOI the link is the
+    dataset's page, where the DOIs lead as well."""
     if not r["title"]:
         return None
-    d = datacite.get((r["round"], r["wave"], r["country"], r["version"]), {})
+    d = known.get((r["round"], r["wave"], r["country"], r["version"]), {})
     name = re.sub(r"\s+v[\d.]+$", "", r["title"]).partition(" – ")[2]  # "Wave 1", "Pilot", "The Family and Fertility Survey"
     if r["project"] == "GGS":
         years = "–".join(sorted({x[:4] for x in (r["collected_from"], r["collected_to"]) if x}))
@@ -128,5 +141,6 @@ def generate(r, datacite):
         name += f" (Version {r['version']})"
         if r["is_latest"]:  # the page of this release: the one without a version moves on to the next
             slug += "-v" + r["version"].replace(".", "-")
-    return (f"{d.get('authors') or 'Generations and Gender Programme'}. ({d.get('year') or 'n.d.'}). {name} [Data set]. "
+    authors = (d.get("authors") or "Generations and Gender Programme").removesuffix(".")  # "Katus, K." has its full stop
+    return (f"{authors}. ({d.get('year') or 'n.d.'}). {name} [Data set]. "
             f"GGP Data Archive. {d.get('doi') or f'https://www.ggp-i.org/dataset/{slug}/'}")

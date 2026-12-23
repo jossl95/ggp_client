@@ -18,3 +18,6 @@ ggp-client = "ggp_client.cli:main"
 
 [tool.setuptools]
 packages = ["ggp_client"]
+
+[tool.setuptools.package-data]
+ggp_client = ["authors.csv"]

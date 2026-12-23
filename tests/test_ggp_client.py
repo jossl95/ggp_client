@@ -752,3 +752,12 @@ def test_cite_generates_what_the_page_lacks_and_links_the_studies(tmp_path):
             row = p.con.execute("SELECT * FROM dataset WHERE slug='ggs2-at-wave1'").fetchone()
             assert row["title"] is row["colectica_url"] is row["generated_citation"] is None
     asyncio.run(run())
+
+
+def test_generated_citations_name_the_creators_of_the_study():
+    known = citations.study_authors()
+    row = dict(title="Estonia – Wave 1 v4.3", country_name="Estonia", project="GGS", round=1, wave="w1", country="EE",
+               version="4.3", slug="ggs1-ee-wave1", is_latest=1, collected_from=None, collected_to=None)
+    assert citations.generate(row, known).startswith("Katus, K. (n.d.). Estonia Harmonized Generations")  # one full stop
+    row.update(title="Finland – Wave 1 v1.0", round=2, country="FI", version="1.0")
+    assert citations.generate(row, known).startswith("Population Research Institute of Family Federation of Finland. (2023). ")

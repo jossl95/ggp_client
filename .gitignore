@@ -245,3 +245,6 @@ ggp_client.log
 
 # the FFS test fixtures are small .dat and .sps files; allow only these two
 !tests/fixtures/ffs/USA2.*
+
+# the authors of the generated citations: no licensed data
+!/ggp_client/authors.csv

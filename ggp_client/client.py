@@ -374,11 +374,12 @@ class ggpClient:
         log.info("cite: reading the pages of %d datasets", len(todo))
         await asyncio.gather(*(one(r) for r in todo))
         db.save_studies(self.con, studies)
+        sources = {**citations.study_authors(), **datacite}
         with self.con:
             for r in self.con.execute("SELECT * FROM dataset").fetchall():
                 known = (r["round"], r["wave"], r["country"], r["version"]) in found
                 self.con.execute("UPDATE dataset SET generated_citation=? WHERE id=?",
-                                 (None if known else citations.generate(r, datacite), r["id"]))
+                                 (None if known else citations.generate(r, sources), r["id"]))
 
     async def _download(self, r, part, stem):
         """Stream the file of row r to `part` and check its SHA-256; returns (file name, bytes).

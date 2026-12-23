@@ -54,7 +54,8 @@ Sorted by country, wave and version. Each citation comes from one of two sources
 - **The GGP**: the citation on the GGP's page, with the DOI from [DataCite](https://datacite.org) where the page has none
   yet.
 - **Generated**, and marked so: the GGP's page has no citation for this release. This one follows the same format, but the
-  GGP has not approved it. Its authors and year are not known here, so the programme is the author and the year is "n.d.".
-  Look up the study team, on Colectica if there is a link, before you publish.
+  GGP has not approved it: check it before you publish. The authors are the creators of the study on
+  [Colectica](https://ggp.colectica.org), people or institutions. Studies without creators there (FFS, the pilots and a few
+  others) have the programme as author. The year is "n.d." if Colectica has none for that release.
 
 {{< include _citations.md >}}
