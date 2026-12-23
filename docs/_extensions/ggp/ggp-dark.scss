@@ -1,0 +1,18 @@
+/* Dark mode for the GGP website theme: list it after ggp.scss in the dark theme.
+   The page is a near-black teal; text and accents are lightened so they keep at least 4.5:1 contrast. */
+
+/*-- scss:defaults --*/
+$ggp-page: #0B1615;
+$ggp-text: #E3ECEC;
+$ggp-title: #F4F8F8;
+$ggp-accent: #5EC8C9;          // GGP teal, lightened: 9.3:1 on the page
+$ggp-muted: #A7B7B7;
+$ggp-panel: #13211F;
+$ggp-stripe: #111E1D;
+$ggp-border: #22302F;
+$ggp-border-strong: #33403F;
+$ggp-hover: #1C2B2A;
+$ggp-banner: linear-gradient(135deg, #12201F, #0E1918 50%, #172625);
+$code-bg: #13211F;
+$code-block-bg: #13211F;
+$code-color: #FBC28E;          // GGP apricot: inline code
