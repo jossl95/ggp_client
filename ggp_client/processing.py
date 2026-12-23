@@ -248,11 +248,32 @@ def write(df, meta, target, force=False):
 
 
 def convert(folder, exts, name=CONVERTED, force=False, out_dir=None):
-    """Convert every FFS dataset unpacked in folder to `exts`, saved in out_dir (default: folder) as <name>.<ext>.
+    """Convert FFS datasets to Stata or SPSS.
 
-    A dataset is a .sps with the .dat of the same name (or the only .dat next to it). A country shipped
-    without .sps but with .sav files (Estonia) is converted from those. Several datasets in one folder
-    get the source name added: <name>_<source>.<ext>. Returns the number of matching output files.
+    Converts every FFS dataset unpacked in `folder`, with variable and value labels. A dataset is a `.sps` with the
+    `.dat` of the same name (or the only `.dat` next to it). A country shipped without `.sps` but with `.sav` files
+    (Estonia) is converted from those. Several datasets in one folder get the source name added:
+    `<name>_<source>.<ext>`.
+
+    Every `$` in a variable name becomes `_` (Stata does not allow `$`), and names are lower case (`IND01$01` becomes
+    `ind01_01`). Missing value codes stay in the data; sav also marks them as missing, as SPSS would.
+
+    `download()` does this for you. To convert one dataset by hand, use the command `ggp-client convert X.SPS`.
+
+    Args:
+        folder: The folder with the unpacked files.
+        exts: A list with `"dta"`, `"sav"`, `"csv"` (codes only), or several.
+        name: The file name to save as, without its type.
+        force: Overwrite existing files.
+        out_dir: The folder to save in (default: `folder`).
+
+    Returns:
+        The number of matching output files, written or already there.
+
+    Examples:
+        from ggp_client import processing
+
+        processing.convert("austria", ["dta", "sav"])
     """
     folder = Path(folder)
     out = Path(out_dir or folder)

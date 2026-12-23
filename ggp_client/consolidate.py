@@ -124,11 +124,23 @@ def _code(k):
 
 
 def to_stata(parquet, force=False):
-    """Write <name>.dta next to a consolidated <name>.parquet, with the labels of its meta.json applied.
+    """Write a consolidated dataset as a Stata file.
 
-    Stata labels whole numbers only, so value labels go on integer columns and on decimal columns that hold
-    only whole numbers. Text longer than 2045 characters is cut. Kept while newer than the parquet, unless
-    force. Returns the columns whose text was cut ([] if none), or None when the .dta was kept.
+    Writes `<name>.dta` next to a consolidated `<name>.parquet`, with the variable and value labels of its
+    `.meta.json` applied. Stata labels whole numbers only, so value labels go on whole-number columns. Text longer
+    than 2045 characters is cut. The file is held whole in memory while it is written.
+
+    Args:
+        parquet: The consolidated `.parquet` file.
+        force: Write it again. By default a `.dta` newer than the parquet is kept.
+
+    Returns:
+        The columns whose text was cut (`[]` if none), or `None` when the `.dta` was kept.
+
+    Examples:
+        from ggp_client import consolidate
+
+        consolidate.to_stata("data/download/consolidated/ggs-ii_w1.parquet")
     """
     parquet = Path(parquet)
     target = parquet.with_suffix(".dta")
@@ -159,10 +171,24 @@ def to_stata(parquet, force=False):
 
 
 async def to_stata_async(parquets, force=False, concurrency=2):
-    """to_stata() for several files, `concurrency` at a time in processes (pyreadstat holds the GIL).
+    """Write several consolidated datasets as Stata files.
 
-    Each file is held whole in memory while it is written: keep concurrency low for big files.
-    Returns (done, skipped, [(file, error)]).
+    Runs `to_stata()` on each file, `concurrency` at a time in processes. Each file is held whole in memory while it
+    is written: keep `concurrency` at 1 for the large waves (two at once can need 20 GB).
+
+    Args:
+        parquets: The consolidated `.parquet` files.
+        force: Write them again. By default a `.dta` newer than its parquet is kept.
+        concurrency: Files at a time.
+
+    Returns:
+        A tuple `(done, skipped, failed)`: two numbers, and a list with `(name, error)` for each file that failed.
+
+    Examples:
+        from ggp_client import consolidate
+
+        files = sorted(p.consolidated.glob("*.parquet"))
+        await consolidate.to_stata_async(files, concurrency=1)
     """
     loop, failed, done = asyncio.get_running_loop(), [], 0
 

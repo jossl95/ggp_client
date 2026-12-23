@@ -3,7 +3,7 @@ name: docs
 on:
   push:
     branches: [main]
-    paths: ["docs/**", ".github/workflows/docs.yml", "pyproject.toml"]
+    paths: ["docs/**", ".github/workflows/docs.yml", "pyproject.toml", "ggp_client/**"]
   workflow_dispatch:
 
 permissions:
@@ -25,6 +25,11 @@ jobs:
           v=$(sed -n 's/^version = "\(.*\)"/\1/p' pyproject.toml)
           grep -q "text: \"$v\"" docs/_quarto.yml || { echo "::error::Set the version in docs/_quarto.yml to $v (pyproject.toml)"; exit 1; }
       - uses: quarto-dev/quarto-actions/setup@v2
+      # the function pages of the reference are made from the docstrings (docs/_reference.py)
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: pip install -e ".[docs]"
+      - run: python docs/_reference.py
       - run: quarto render docs
       - uses: actions/upload-pages-artifact@v3
         with:

@@ -1,8 +1,9 @@
 #!/bin/sh
 # Deploy the documentation website. GitHub Actions (.github/workflows/docs.yml) renders docs/ with Quarto and
 # publishes it to GitHub Pages; this script pushes main, makes sure that workflow runs, and waits for the result.
-# Needs: git and python3. Optional: quarto (renders first, so errors show before the push), gh (starts a run when
-# the push itself does not, e.g. nothing in docs/ changed).
+# Needs: git and python3. Optional: quarto with quartodoc (Python package) or pkgdown (R package), which make the
+# reference (renders first, so errors show before the push); gh (starts a run when the push itself does not, e.g.
+# nothing in docs/ changed).
 set -eu
 cd "$(dirname "$0")"
 
@@ -17,12 +18,12 @@ if [ -n "$(git status --porcelain -- docs)" ]; then
   exit 1
 fi
 # the docs workflow stops when the version beside the title is not the package's: check it before pushing
-if [ -f DESCRIPTION ]; then src=DESCRIPTION; v=$(sed -n 's/^Version: //p' DESCRIPTION)
-else src=pyproject.toml; v=$(sed -n 's/^version = "\(.*\)"/\1/p' pyproject.toml); fi
+if [ -f DESCRIPTION ]; then src=DESCRIPTION; tool="Rscript -e loadNamespace('pkgdown')"; make_ref="Rscript docs/_reference.R"; v=$(sed -n 's/^Version: //p' DESCRIPTION)
+else src=pyproject.toml; tool="python3 -m quartodoc --help"; make_ref="python3 docs/_reference.py"; v=$(sed -n 's/^version = "\(.*\)"/\1/p' pyproject.toml); fi
 grep -q "text: \"$v\"" docs/_quarto.yml || { echo "Set the version in docs/_quarto.yml to $v ($src) and commit it first."; exit 1; }
-if command -v quarto >/dev/null 2>&1; then
+if command -v quarto >/dev/null 2>&1 && $tool >/dev/null 2>&1; then
   echo "Rendering docs/ ..."
-  quarto render docs --quiet || { echo "quarto render failed: fix it before deploying."; exit 1; }
+  { $make_ref >/dev/null && quarto render docs --quiet; } || { echo "quarto render failed: fix it before deploying."; exit 1; }
 fi
 
 git fetch -q origin main

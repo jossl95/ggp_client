@@ -4,7 +4,8 @@ Download data from the [GGP data API](https://www.ggp-i.org/api/v1/docs) (Genera
 rounds 1 and 2, FFS and the teaching datasets. It indexes the catalogue, downloads, verifies and unpacks the files,
 converts them to parquet with their labels, and stacks the countries of each round and wave into one dataset.
 
-Documentation: **https://jossl95.github.io/ggp_client/** (source in [`docs/`](docs/), built with Quarto).
+Documentation: **https://jossl95.github.io/ggp_client/** (source in [`docs/`](docs/), built with Quarto:
+`pip install -e ".[docs]"`, `python docs/_reference.py`, `quarto render docs`).
 Release notes: [`CHANGELOG.md`](CHANGELOG.md).
 
 This is the Python version. The R package [ggpclientR](https://github.com/jossl95/ggpclientR)

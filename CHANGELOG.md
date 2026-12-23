@@ -9,6 +9,7 @@
   creators on Colectica as authors (`authors.csv`).
 - `cite` links every dataset to its study on Colectica (`dataset.colectica_url`) and fills `title`, `country_name`,
   `collected_from` and `collected_to`. Sync keeps them while the release is the same.
+- The website has a page per function, made from the docstrings, with the same sections as those of the R package.
 
 ## 0.5.0
 

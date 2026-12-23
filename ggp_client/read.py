@@ -43,7 +43,24 @@ def _readstat(p, **kw):
 
 
 def scan(path):
-    """A LazyFrame of the file. Parquet and csv are scanned lazily; dta, sav and sps are read first."""
+    """Read a datafile lazily.
+
+    Filter and select only what you need before the data is read, for waves too big for memory. Parquet and csv files
+    are scanned lazily; dta, sav and sps files are read first.
+
+    Args:
+        path: The file.
+
+    Returns:
+        A polars LazyFrame; `.collect()` reads the data.
+
+    Examples:
+        import polars as pl
+        from ggp_client import read
+
+        lf = read.scan("data/download/consolidated/ggs-ii_w1.parquet")
+        lf.filter(pl.col("ggp_country") == "NL").select("dem01").collect()
+    """
     p = Path(path)
     s = p.suffix.lower()
     if s == ".parquet":
@@ -66,7 +83,26 @@ def _as(df, output):
 
 
 def read(path, output="polars"):
-    """A DataFrame of the file, polars (default) or pandas."""
+    """Read a datafile.
+
+    Reads one datafile into a data frame: `.parquet`, `.dta`, `.sav`, `.csv`, or an FFS `.sps` (with its `.dat`).
+
+    The values are the codes. To replace them by their labels, use `labels.label()`. In `.sav` files, values that
+    SPSS marks as missing are null.
+
+    Args:
+        path: The file.
+        output: `"polars"` (default) or `"pandas"`.
+
+    Returns:
+        A polars or pandas DataFrame.
+
+    Examples:
+        from ggp_client import read
+
+        df = read.read("ggsii_wave1_at_v_1_1.dta")
+        df = read.read("ggsii_wave1_at_v_1_1.dta", "pandas")
+    """
     _check(output)
     p = Path(path)
     s = p.suffix.lower()
@@ -89,8 +125,24 @@ def pool(workers):
 
 
 async def read_all_async(paths, concurrency=4, output="polars"):
-    """[read(p, output) for p in paths], concurrently: parquet and csv on polars' async engine, the others in
-    `concurrency` processes."""
+    """Read several datafiles at once.
+
+    Parquet and csv files are read on polars' async engine, the others in worker processes. Those import your script
+    again, so a script needs `if __name__ == "__main__":`.
+
+    Args:
+        paths: The files.
+        concurrency: Worker processes at a time.
+        output: `"polars"` (default) or `"pandas"`.
+
+    Returns:
+        A list of polars or pandas DataFrames, in the order of `paths`.
+
+    Examples:
+        from ggp_client import read
+
+        dfs = await read.read_all_async(["a.dta", "b.dta"], concurrency=2)
+    """
     loop = asyncio.get_running_loop()
     with pool(concurrency) as ex:  # processes start only when a dta/sav/sps comes along
         return await asyncio.gather(*(_as_async(scan(p).collect_async(), output) if Path(p).suffix.lower() in LAZY
@@ -102,8 +154,23 @@ async def _as_async(awaitable, output):
 
 
 async def read_async(path, output="polars"):
-    """read() in a thread: for one file a worker process costs more to start than it saves (use read_all_async
-    for several). pyreadstat holds the GIL, so other tasks may pause while a dta/sav is read."""
+    """Read a datafile without blocking.
+
+    `read()` in a thread: for one file a worker process costs more to start than it saves (use `read_all_async()` for
+    several). Other tasks may pause while a dta or sav file is read, because pyreadstat holds the GIL.
+
+    Args:
+        path: The file.
+        output: `"polars"` (default) or `"pandas"`.
+
+    Returns:
+        A polars or pandas DataFrame.
+
+    Examples:
+        from ggp_client import read
+
+        df = await read.read_async("ggsii_wave1_at_v_1_1.sav")
+    """
     if Path(path).suffix.lower() in LAZY:
         return await _as_async(scan(path).collect_async(), output)
     return await asyncio.to_thread(read, path, output)

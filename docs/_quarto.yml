@@ -40,3 +40,35 @@ format:
     code-copy: true
     css: styles.css
     include-after-body: navbar.html
+
+quartodoc:  # the functions with a page of their own, see _reference.py
+  package: ggp_client
+  dir: reference
+  out_index: _index.md
+  parser: google
+  sections:
+    - title: The workflow
+      desc: Every step is a method of the client. The filters (`project`, `round`, `wave`, `country`, `ids`, `all_versions`) are arguments of the steps and become the choice the next steps work on.
+      contents:
+        - {name: ggpClient, members: []}
+        - ggpClient.rows
+        - ggpClient.select
+        - ggpClient.blocked
+        - ggpClient.sync
+        - ggpClient.download
+        - ggpClient.preprocess
+        - ggpClient.consolidate
+        - consolidate.to_stata
+        - consolidate.to_stata_async
+        - ggpClient.cite
+    - title: Reading and converting
+      desc: These work on any datafile, without a client.
+      contents:
+        - read.read
+        - read.scan
+        - read.read_async
+        - read.read_all_async
+        - labels.meta
+        - labels.label
+        - labels.variable_labels
+        - processing.convert

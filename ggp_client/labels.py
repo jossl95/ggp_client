@@ -23,9 +23,25 @@ def meta_path(parquet):
 
 
 def meta(path):
-    """The labels of a data file: the .meta.json next to a parquet, or those of a dta or sav (read.meta).
+    """The labels of a data file.
 
-    None for a file without labels (csv, or a parquet without meta.json).
+    The variable labels, value labels and user-defined missing values of a Stata or SPSS file. For a parquet file,
+    its `.meta.json`. `label()` puts them on the data.
+
+    Args:
+        path: A `.dta`, `.sav` or `.parquet` file.
+
+    Returns:
+        `None` for other types (and a parquet file without `.meta.json`), else a dict with `file_label`,
+        `column_labels` (variable to label), `value_labels` (variable to code to label; codes are text),
+        `missing_ranges` (sav) and `original_types` (Stata or SPSS formats). A consolidated file has `column_labels`,
+        `value_labels` and `original_labels`.
+
+    Examples:
+        from ggp_client import labels
+
+        m = labels.meta("data/download/consolidated/ggs-ii_w1.parquet")
+        m["value_labels"]["dem01"]
     """
     p = Path(path)
     if p.suffix.lower() == ".parquet":
@@ -55,12 +71,27 @@ def _labelled(s, codes):
 
 
 def label(df, meta, columns=None):
-    """df with the value labels of meta on it: every labelled column holds its labels instead of its codes.
+    """Put the labels on a data frame.
 
-    The column becomes categorical (a polars Enum, a pandas Categorical) with the labels in the order of their codes;
-    a code without a label shows as itself ("7"), and null stays null. Unlabelled columns are left alone.
-    df: a polars or pandas DataFrame; a pandas one also gets the variable labels in df.attrs["column_labels"].
-    meta: from meta(), read.meta() or a .meta.json. columns: only these (default: all labelled columns).
+    Every labelled column holds its labels instead of its codes. It becomes categorical (a polars Enum, a pandas
+    Categorical) with the labels in the order of their codes. A code without a label shows as itself (`"7"`), and
+    null stays null. Columns without value labels are left alone.
+
+    Args:
+        df: A polars or pandas DataFrame, such as a parquet file read with `read.read()`.
+        meta: The labels, from `meta()`, which reads the `.meta.json` next to a parquet file.
+        columns: Only these columns (default: all labelled columns).
+
+    Returns:
+        `df`, with labels instead of codes. A pandas DataFrame also gets the variable labels, in
+        `df.attrs["column_labels"]`.
+
+    Examples:
+        from ggp_client import labels, read
+
+        path = "data/download/consolidated/ggs-ii_w1.parquet"
+        df = labels.label(read.read(path), labels.meta(path))
+        df["dem01"]  # the labels instead of the codes
     """
     pandas = not isinstance(df, pl.DataFrame)
     out = pl.from_pandas(df) if pandas else df
@@ -75,7 +106,21 @@ def label(df, meta, columns=None):
 
 
 def variable_labels(df, meta):
-    """{column: variable label} for the columns of df that have one in meta."""
+    """The variable labels of a data frame.
+
+    Args:
+        df: A polars or pandas DataFrame.
+        meta: The labels, from `meta()`.
+
+    Returns:
+        A dict from column to variable label, for the columns of `df` that have one.
+
+    Examples:
+        from ggp_client import labels, read
+
+        path = "data/download/consolidated/ggs-ii_w1.parquet"
+        labels.variable_labels(read.read(path), labels.meta(path))["dem01"]  # "Gender"
+    """
     names = meta.get("column_labels") or {}
     return {c: names[c] for c in df.columns if names.get(c)}
 

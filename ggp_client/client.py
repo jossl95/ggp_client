@@ -80,20 +80,47 @@ def _chosen(f):
 
 @dataclass
 class ggpClient:
-    """The catalogue (self.con), the files you chose (self.rows), and the API connection.
+    """A client for the GGP data API.
 
-    Use it as `async with ggpClient() as p:`; entering it syncs the catalogue from the API (auto_sync=False: not).
-    If the API cannot be reached the catalogue as it is on disk is used, with a warning; a key the API refuses stops it.
-    The steps choose the files: `await p.download(project="ggs", round=2)`. A step without filters works on the last
-    choice; before any choice, preprocess and consolidate work on everything already downloaded (self.rows).
-    api_key: your personal API key (create one on the portal, under your account); default: the GGP_API_KEY
-    environment variable, else GGP_API_KEY in a .env file in the working directory. Without one, sync lists the
-    public catalogue and only its open files can be downloaded.
-    force: download and overwrite even files that already exist; by default existing files are never touched.
-    Sync and downloads are logged to the "ggp_client" logger and to data_dir/ggp_client.log.
-    Downloads go to data_dir/download/raw; FFS conversions and parquet files to data_dir/download/processed;
-    stacked files to data_dir/download/consolidated;
-    the catalogue and log stay in data_dir.
+    Holds the catalogue (`p.con`), the files you chose (`p.rows`) and your API key. Use it as
+    `async with ggpClient() as p:`. Entering it syncs the catalogue from the API (`p.sync()`); if the API cannot be
+    reached the catalogue on disk is used, with a warning, and a key the API refuses is an error.
+
+    The steps choose the files. A step without filters works on the last choice; before any choice, `preprocess()`
+    and `consolidate()` work on everything already downloaded. Except for `rows`, `select()` and `blocked()`, the
+    methods are async: call them with `await`.
+
+    Steps are logged to the "ggp_client" logger and to `data_dir/ggp_client.log`. Downloads go to
+    `data_dir/download/raw`, FFS conversions and parquet files to `data_dir/download/processed`, stacked files to
+    `data_dir/download/consolidated`; the catalogue and log stay in `data_dir`.
+
+    Args:
+        data_dir: Where everything is kept.
+        api_key: Your personal API key, created on the portal under your account. Default: the `GGP_API_KEY`
+            environment variable, the better place for it, else `GGP_API_KEY` in a `.env` file in the working
+            directory. Without a key, `sync()` lists the public catalogue and only its open files can be downloaded.
+            It works like a password: it is never logged, stored or shown, and is sent to the GGP API only.
+        concurrency: How many downloads, and how many files processed, at a time.
+        force: Download and process again, overwriting files that already exist. By default existing files are never
+            touched.
+        auto_sync: Sync the catalogue on entering (default). `False` uses the catalogue on disk as it is.
+        transport: An httpx transport, for tests.
+
+    Returns:
+        A `ggpClient`.
+
+    Examples:
+        import asyncio
+        from ggp_client import ggpClient
+
+        async def main():
+            async with ggpClient() as p:
+                await p.download(project="ggs", round=2, ext="dta")
+                await p.preprocess()  # the files download() chose
+                await p.consolidate()
+
+        if __name__ == "__main__":  # needed: preprocess() starts worker processes
+            asyncio.run(main())
     """
     data_dir: str | Path = "data"
     api_key: str | None = field(default=None, repr=False)  # secret: never logged, stored or put in errors
@@ -129,21 +156,54 @@ class ggpClient:
 
     @property
     def rows(self):
-        """The files of the last choice that your key may download or that are downloaded already; before any choice,
-        those already downloaded."""
+        """The files a client works on.
+
+        Read from the catalogue each time, so it is current after `download()` too. To see what filters select
+        without choosing it, use `select()`.
+
+        Returns:
+            A list with one row per file: those of the last choice that your key may download or that are downloaded
+            already, or, before any choice, those already downloaded. Each row holds its dataset (`slug`, `project`,
+            `round`, `series`, `wave`, `country`, `version`, ...), the file (`download_id`, `url`, `sha256`,
+            `can_download`) and where it is on disk (`local_path`, `fetched`).
+
+        Examples:
+            for r in p.rows:
+                print(r["slug"], r["local_path"])
+        """
         if self.filters is None:
             return [r for r in db.select(self.con, all_versions=True) if r["local_path"]]
         return [r for r in db.select(self.con, **self.filters)
                 if r["local_path"] or (r["sha256"] and r["can_download"] != 0)]
 
     def select(self, project=None, round=None, wave=None, country=None, ids=None, all_versions=False):
-        """The rows that match the filters and that your key may download (see db.select). A value that is not in the
-        catalogue raises ValueError."""
+        """The files that filters select.
+
+        Shows what a download with the same filters would get, without changing the client's choice.
+
+        Returns:
+            A list of rows like those of `rows`: the files that match the filters and that your key may download.
+
+        Examples:
+            len(p.select(project="ggs", round=2))  # what a download of GGS-II would get
+        """
         return db.select(self.con, project=project, round=round, wave=wave, country=country, ids=ids,
                          all_versions=all_versions, downloadable=True)
 
     def blocked(self, **filters):
-        """The rows that match the filters (default: the last choice) but that your key may not download."""
+        """The files your key may not download.
+
+        These need an approved data agreement or, without a key, your personal API key.
+
+        Args:
+            filters: The filters of `select()`, as keyword arguments. Default: the last choice.
+
+        Returns:
+            A list of rows like those of `rows`: the files that match the filters but that your key may not download.
+
+        Examples:
+            [r["slug"] for r in p.blocked(project="ggs", round=2)]
+        """
         f = filters if _chosen(filters) else self.filters or {}
         return [r for r in db.select(self.con, **f) if r["sha256"] and r["can_download"] == 0]
 
@@ -214,10 +274,28 @@ class ggpClient:
 
     @_logged
     async def sync(self, dump=None):
-        """Index the catalogue from the API. Returns ({slug: dataset}, {file: why it was left out}).
+        """Index the catalogue.
 
-        Without an API key the public catalogue is listed; with one, also what only your key may see.
-        dump: a folder to save the API's answer in (files.json), for debugging.
+        Reads the API's file list (`/api/v1/files`) and stores it in `data_dir/catalogue.sqlite`: every release of
+        every dataset, with its checksum-pinned download link. The newest release of a dataset is the dataset itself
+        (`ggs2-at-wave1`), older ones get their version (`ggs2-at-wave1-v1-0`). Without an API key the public
+        catalogue is listed; with one, also what only your key may see. Files listed without a download link
+        (awaiting verification) are left out, with a warning.
+
+        A successful sync makes the catalogue a current mirror of the usable API response: missing entries are
+        removed from SQLite, but downloaded files stay on disk. A failed, empty, or unusable response leaves the
+        existing catalogue unchanged. A key the API does not accept raises `ApiKeyError`.
+
+        Args:
+            dump: A folder to save the API's answer in (`files.json`, for tests and bug reports).
+
+        Returns:
+            A tuple `(found, skipped)`. `found` holds the datasets indexed, by slug, and `skipped` the files left
+            out, each with the reason.
+
+        Examples:
+            found, skipped = await p.sync()
+            len(found)  # the number of datasets
         """
         entries = (await self._get(parse.FILES_URL)).json()
         if dump:
@@ -241,23 +319,41 @@ class ggpClient:
     @_logged
     async def download(self, rows=None, root=None, ext=None, metadata=False, *, project=None, round=None, wave=None,
                        country=None, ids=None, all_versions=False, all=False):
-        """Download the files you choose and unpack them under root (default: data_dir/download/raw).
+        """Download the files.
 
-        project, round, wave, country, ids, all_versions: the files to download (see db.select), which become the
-        choice of the steps after it; all=True: every file your key may download. Without either, the last choice;
-        without a last choice, ValueError. rows: these rows instead. Files your key may not download are left out,
-        with a warning.
+        Downloads the files you choose with the filters with your API key, checks each against its SHA-256, and
+        unpacks them under `root` (default `data_dir/download/raw`). A file that was already unpacked for these
+        options is skipped; asking for more later (another `ext`, or `metadata`) downloads it again and adds the
+        missing files to the folder. Files that already exist are never overwritten, unless the client was made with
+        `force=True`.
 
-        ext: datafile type(s) to keep (dta, sav, csv): one value, a list, or None for all three.
-        metadata: also keep the non-data files (documentation, codebooks) from the archives.
-        A file that was already unpacked for these options is skipped; asking for more later
-        (another ext, or metadata) downloads it again and adds the missing files to the folder.
-        Files that already exist are never overwritten, unless the client was made with force=True.
-        FFS: the .dat, .sps and .tbl files are kept under root, as ffs/<cc>/<stem>.dat etc., and the data is converted
-        (processing.convert), with variable and value labels, to
-        data_dir/download/processed/ffs/<cc>/converted_data_<dataset-stem>.<ext>: dta and/or sav as ext names them,
-        else dta.
-        Returns (done, skipped, [(slug, error)]).
+        FFS: the `.dat`, `.sps` and `.tbl` files are kept under `root` as `ffs/<cc>/<stem>.dat` etc., and the data is
+        converted, with variable and value labels, to
+        `data_dir/download/processed/ffs/<cc>/converted_data_<dataset-stem>.<ext>`: dta and/or sav as `ext` names
+        them, else dta.
+
+        The filters become the client's choice, which the steps after it work on. Without filters the last choice is
+        downloaded; without a last choice that is a `ValueError`: choose, or pass `all=True`. Files your key may not
+        download are left out, with a warning.
+
+        Args:
+            rows: Other rows than the client's.
+            root: Another folder.
+            ext: The datafile type(s) to keep: `"dta"`, `"sav"`, `"csv"`, a list, or `None` for all three.
+            metadata: Also keep the non-data files (documentation, codebooks) from the archives.
+            project, round, wave, country: Filters: one value, a list, or `None` for all. Case does not matter:
+                `project="ggs"`, `round=2` (or `"ii"`), `wave="w1"` (or `1`), `country=["nl", "at"]`. A value that is
+                not in the catalogue is a `ValueError`.
+            ids: Catalogue numbers, as a list of ranges: `[(3, 12), (20, 20)]`.
+            all_versions: Also superseded versions (default: the latest only).
+            all: Every file your key may download, instead of filters.
+
+        Returns:
+            A tuple `(done, skipped, failed)`: two numbers, and a list with `(name, error)` for each file that
+            failed.
+
+        Examples:
+            done, skipped, failed = await p.download(project="ggs", round=2, ext="dta")
         """
         if rows is None:
             self._choose(dict(project=project, round=round, wave=wave, country=country, ids=ids,
@@ -306,9 +402,25 @@ class ggpClient:
     @_logged
     async def preprocess(self, rows=None, *, project=None, round=None, wave=None, country=None, ids=None,
                          all_versions=False):
-        """Save the downloaded data files you choose (default: self.rows; filters as in download) as parquet in
-        data_dir/download/processed, `concurrency` at a time (see processing.preprocess). Returns (done, skipped,
-        [(file, error)])."""
+        """Save the downloaded data as parquet.
+
+        Saves the downloaded datafiles you choose (default: the client's rows, see `rows`) as parquet in
+        `data_dir/download/processed`, one file per datafile at the same path as in `download/raw`, `concurrency` at
+        a time, each in its own process. Next to each parquet of a Stata or SPSS file goes a `.meta.json` with its
+        variable and value labels. The columns `ggp_project`, `ggp_round`, `ggp_series`, `ggp_wave`, `ggp_country`,
+        `ggp_version` and `ggp_file` say where each row came from. Existing files are kept unless the client has
+        `force=True`.
+
+        The worker processes import your script again, so a script needs `if __name__ == "__main__":`.
+
+        Returns:
+            A tuple `(done, skipped, failed)`: two numbers, and a list with `(name, error)` for each file that
+            failed.
+
+        Examples:
+            await p.preprocess()                         # the last choice
+            await p.preprocess(project="ggs", round=2)   # or choose
+        """
         rows = self._rows(rows, dict(project=project, round=round, wave=wave, country=country, ids=ids,
                                      all_versions=all_versions))
         return await processing.preprocess_async(rows, self.downloads, self.processed, self.force, self.concurrency)
@@ -316,25 +428,58 @@ class ggpClient:
     @_logged
     async def consolidate(self, rows=None, *, project=None, round=None, wave=None, country=None, ids=None,
                           all_versions=False):
-        """Stack the preprocessed files you choose (default: self.rows; filters as in download) per series and wave
-        into data_dir/download/consolidated/<series>_<wave>.parquet (see the consolidate module). Returns (done,
-        skipped, [(name, error)])."""
+        """Stack the countries of each round and wave.
+
+        Stacks the preprocessed files you choose (default: the client's rows, see `rows`) per series and wave into
+        `data_dir/download/consolidated/<series>_<wave>.parquet` (for example `ggs-ii_w1.parquet`), with the
+        harmonized labels in `<series>_<wave>.meta.json`. Columns are matched by name; a column a country lacks is
+        null there, and a column with different types gets the type that holds both. Variables named after one
+        country (such as `aut01a_2101` for Austria) are left out. An existing result is kept while it holds exactly
+        these files and is newer than all of them.
+
+        The labels are harmonized over the countries, each country voting once: a variable gets the label most
+        countries use; a value gets the label more than half of the countries use, else all labels joined with `" /
+        "`. Codes never change. `original_labels` in the meta file lists every wording and the files that use it.
+
+        Returns:
+            A tuple `(done, skipped, failed)`: two numbers, and a list with `(name, error)` for each result that
+            failed.
+
+        Examples:
+            await p.consolidate()                        # the last choice
+            await p.consolidate(project="ggs", round=2)  # or choose
+        """
         rows = self._rows(rows, dict(project=project, round=round, wave=wave, country=country, ids=ids,
                                      all_versions=all_versions))
         return await consolidate.consolidate_async(rows, self.downloads, self.processed, self.consolidated, self.force)
 
     @_logged
     async def cite(self, *, project=None, round=None, wave=None, country=None, ids=None, all_versions=False):
-        """Read the citations and the links to the studies on Colectica into the catalogue, for all datasets. Returns
-        the rows of the downloaded datasets you choose (default: self.rows; filters as in download), one per dataset
-        release, with r["citation"] and r["colectica_url"] (None if the GGP links none).
+        """How to cite the downloaded datasets.
 
-        The citation is the one on the GGP citation guidelines page, with the DOI of DataCite if it has none. If the
-        page has none, it is made from DataCite and the dataset's own page (see citations.generate) and is in
-        r["generated_citation"] too. The first time this reads the page of every dataset, which takes a minute; after
-        that only those of new releases (force=True: all).
+        Reads the citations and the links to the studies on [Colectica](https://ggp.colectica.org) into the
+        catalogue, for all datasets, and returns the downloaded ones you choose.
 
-        If the guidelines page cannot be read, what was read earlier is used, with a warning."""
+        The citation is the one on the GGP's [citation guidelines
+        page](https://www.ggp-i.org/data/citation-guidelines/), with the DOI of DataCite if it has none. The page
+        lists GGS-II only, and not every release. The others get a citation in the same format, made from DataCite
+        and the study description on the dataset's own GGP page. The authors are the creators of the study on
+        Colectica, as of December 2026. Studies without creators there (FFS, the pilots and a few others) have the
+        programme as author, and the year is "n.d." if it is not known. Check these before you publish.
+
+        The first time this reads the page of every dataset, which takes a minute; after that only those of new
+        releases (all with `ggpClient(force=True)`). If the guidelines page cannot be read, what was read earlier is
+        used, with a warning.
+
+        Returns:
+            A list of rows like those of `rows`, with one row for each downloaded dataset you choose (default: the
+            client's rows). `r["generated_citation"]` is `None` if `r["citation"]` is the GGP's own, and
+            `r["colectica_url"]` if the GGP links no study (FFS, the pilots and a few others).
+
+        Examples:
+            for r in await p.cite(project="ggs", round=2):
+                print(r["citation"])
+        """
         try:
             found, skipped = citations.parse_page((await self._get(citations.PAGE_URL)).text)
             if not found:
