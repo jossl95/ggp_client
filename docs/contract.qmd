@@ -17,6 +17,10 @@ data/download/consolidated/<series>_<wave>.parquet  + .meta.json  (+ .dta)
 
 - The catalogue's table `citation` (`round`, `wave`, `country`, `version`, `citation`): the citations on the GGP citation
   guidelines page, replaced as a whole each time it is read. The country is the page's heading, else the DOI's.
+- Citations without a DOI get DataCite's. `dataset.generated_citation` holds a citation in the page's format for a release
+  the page lacks: DataCite's authors (joined with `; `), year and DOI, else `Generations and Gender Programme`, `n.d.` and
+  the release's page. `title`, `country_name`, `colectica_url`, `collected_from` and `collected_to` come from the dataset's
+  GGP page; the dates are left out if the study covers several waves. Sync keeps these while the version is the same.
 - Provenance columns: `ggp_project`, `ggp_round`, `ggp_series`, `ggp_wave`, `ggp_country`, `ggp_version`, `ggp_file`.
 - `meta.json`: `file_label`, `column_labels`, `value_labels` (codes as text; Stata's extended missing values `.a` are
   `"a"`), `missing_ranges`, `original_types`. Consolidated: `column_labels`, `value_labels`, `original_labels`.

@@ -686,3 +686,69 @@ def test_cite_links_the_page_to_downloaded_releases(tmp_path):
             with pytest.raises(RuntimeError, match="404"):
                 await p.cite()
     asyncio.run(run())
+
+
+STUDY_PAGE = """<h1 class="x">Austria &ndash; Wave 1 <span>v{version}</span></h1>{link}
+<dl><dt>Title</dt> <dd><p>Generations and Gender Survey{waves}</p></dd></dl>
+<dl><dt>Data Collection Date</dt> <dd><p>Monday, October 31, 2022 - Sunday, March 12, 2023</p></dd></dl>"""
+STUDY_LINK = '<a href="https://ggp.colectica.org/item/int.ggp/{0}">Explore Dataset on Colectica</a>'
+
+
+def test_a_study_description_without_a_link_or_with_the_dates_of_several_waves():
+    d = citations.parse_dataset(STUDY_PAGE.format(version="1.0", link="", waves=" Wave 1 &amp; Wave 2"))
+    assert d == dict(title="Austria – Wave 1 v1.0", country_name="Austria", colectica_url=None, collected_from=None,
+                     collected_to=None)
+    assert citations.parse_dataset("<h1>Page not found</h1>") is None
+
+
+def test_cite_generates_what_the_page_lacks_and_links_the_studies(tmp_path):
+    quote = "A. (2024). Harmonized Generations and Gender Survey - Round II, Wave 1 (2022) (Version 1.0) [Data set]."
+    creators = [{"name": "Ann Author"}, {"name": "Bo Writer"}]
+    dois, asked = [{"attributes": dict(doi=f"10.71560/ggs2.{x}", creators=creators, publicationYear=2025)}
+                   for x in ("at.w1", "at.w1.v1.0")], []  # the first covers all versions: no release
+
+    def web(req):
+        path = req.url.path
+        asked.append(path)
+        if req.url.host == "api.datacite.org":
+            assert "authorization" not in req.headers  # the key goes to the GGP API only
+            return httpx.Response(200, json={"data": dois})
+        if path == citations.PAGE_URL:
+            return httpx.Response(200, text=f'<h3>Austria</h3><p data-cite-text="{quote}"></p>')
+        if path == "/dataset/ggs2-at-wave1/":
+            return httpx.Response(200, text=STUDY_PAGE.format(version="1.1", link=STUDY_LINK.format("abc"), waves=""))
+        if path == "/dataset/ggs2-at-wave1-v1-0/":  # no link: the study of the other release
+            return httpx.Response(200, text=STUDY_PAGE.format(version="1.0", link="", waves=""))
+        return handler(req)
+
+    async def run():
+        async with ggpClient(tmp_path, KEY, transport=httpx.MockTransport(web)) as p:
+            await p.download(country=["at", "us"], all_versions=True)
+
+            async def cite():
+                asked.clear()
+                return {r["slug"]: r for r in await p.cite()}
+            rows = await cite()
+            new, old = rows["ggs2-at-wave1"], rows["ggs2-at-wave1-v1-0"]
+            assert old["citation"] == quote + " https://doi.org/10.71560/ggs2.at.w1.v1.0" and not old["generated_citation"]
+            title = "Austria Harmonized Generations and Gender Survey - Round II, Wave 1 (2022–2023) (Version 1.1) [Data set]. "
+            assert new["citation"] == new["generated_citation"] == (
+                "Generations and Gender Programme. (n.d.). " + title +
+                "GGP Data Archive. https://www.ggp-i.org/dataset/ggs2-at-wave1-v1-1/")
+            assert new["colectica_url"] == old["colectica_url"] == "https://ggp.colectica.org/item/int.ggp/abc"
+            assert rows["ffs-us-thefamilyandfertilitysurvey"]["citation"] is None  # its page is 404
+
+            await p.sync()  # keeps what cite read
+            dois.append({"attributes": dict(doi="10.71560/GGS2.AT.W1.V1.1", creators=creators, publicationYear=2025)})
+            assert (await cite())["ggs2-at-wave1"]["citation"] == (
+                "Ann Author; Bo Writer. (2025). " + title + "GGP Data Archive. https://doi.org/10.71560/GGS2.AT.W1.V1.1")
+            assert "/dataset/ggs2-at-wave1/" not in asked  # read before
+            p.force = True
+            await cite()
+            assert "/dataset/ggs2-at-wave1/" in asked
+
+            found = parse.parse_files(files())[0]["ggs2-at-wave1"]
+            db.upsert(p.con, "ggs2-at-wave1", dict(found, version="1.2"))  # another release: nothing of the old one stays
+            row = p.con.execute("SELECT * FROM dataset WHERE slug='ggs2-at-wave1'").fetchone()
+            assert row["title"] is row["colectica_url"] is row["generated_citation"] is None
+    asyncio.run(run())

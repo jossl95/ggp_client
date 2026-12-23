@@ -4,6 +4,10 @@
 
 - `ggp-client cite` and `ggpClient.cite()` read the citations on the GGP citation guidelines page and link them to the
   downloaded datasets by country, wave and version. They are stored in the new `citation` table of the catalogue.
+- Citations without a DOI get the one on DataCite. Releases without a citation get a generated one
+  (`dataset.generated_citation`), from DataCite and the study description on the dataset's GGP page.
+- `cite` links every dataset to its study on Colectica (`dataset.colectica_url`) and fills `title`, `country_name`,
+  `collected_from` and `collected_to`. Sync keeps them while the release is the same.
 
 ## 0.5.0
 

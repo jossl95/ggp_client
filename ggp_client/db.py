@@ -13,7 +13,8 @@ CREATE TABLE IF NOT EXISTS dataset (
   is_latest INTEGER NOT NULL, upcoming INTEGER NOT NULL,
   title TEXT, collected_from TEXT, collected_to TEXT,
   colectica_url TEXT, page_url TEXT NOT NULL,
-  rel_dir TEXT NOT NULL, stem TEXT NOT NULL, synced_at TEXT NOT NULL
+  rel_dir TEXT NOT NULL, stem TEXT NOT NULL, synced_at TEXT NOT NULL,
+  generated_citation TEXT                   -- made by citations.generate: the GGP page has none for this release
 );
 CREATE TABLE IF NOT EXISTS file (
   download_id INTEGER PRIMARY KEY,
@@ -37,11 +38,15 @@ def connect(path):
     con = sqlite3.connect(path)
     con.row_factory = sqlite3.Row
     con.executescript(SCHEMA)
-    have = {r[1] for r in con.execute("PRAGMA table_info(file)")}
-    for col, kind in (("fetched", "TEXT"), ("sha256", "TEXT"), ("can_download", "INTEGER")):  # made by an older version
-        if col not in have:
-            con.execute(f"ALTER TABLE file ADD COLUMN {col} {kind}")
+    for table, col, kind in (("file", "fetched", "TEXT"), ("file", "sha256", "TEXT"), ("file", "can_download", "INTEGER"),
+                             ("dataset", "generated_citation", "TEXT")):  # made by an older version
+        if col not in {r[1] for r in con.execute(f"PRAGMA table_info({table})")}:
+            con.execute(f"ALTER TABLE {table} ADD COLUMN {col} {kind}")
     return con
+
+
+# what cite reads from a dataset's page: sync does not know it
+STUDY = ("title", "country_name", "colectica_url", "collected_from", "collected_to")
 
 
 def _now():
@@ -63,7 +68,9 @@ def upsert(con, slug, d):
     )
     cols = ", ".join(row)
     marks = ", ".join(f":{c}" for c in row)
-    sets = ", ".join(f"{c}=excluded.{c}" for c in row if c != "slug")
+    sets = ", ".join(f"{c}=excluded.{c}" for c in row if c not in ("slug", *STUDY))
+    # kept while the slug is the same release
+    sets += "".join(f", {c}=CASE WHEN version IS excluded.version THEN {c} END" for c in (*STUDY, "generated_citation"))
     con.execute(f"INSERT INTO dataset({cols}) VALUES({marks}) ON CONFLICT(slug) DO UPDATE SET {sets}", row)
     ds_id = con.execute("SELECT id FROM dataset WHERE slug=?", (slug,)).fetchone()[0]
     for f in d["files"]:
@@ -95,6 +102,18 @@ def save_citations(con, found):
     with con:
         con.execute("DELETE FROM citation")
         con.executemany("INSERT INTO citation VALUES(?,?,?,?,?)", [(*k, text) for k, text in found.items()])
+
+
+def save_studies(con, studies):
+    """Store what the dataset pages say, {dataset id: citations.parse_dataset(page)}. A release whose page has no link
+    to Colectica gets the one of another release of the same country and wave: it is the same study."""
+    with con:
+        for ds_id, d in studies.items():
+            con.execute(f"UPDATE dataset SET {', '.join(f'{c}=:{c}' for c in STUDY)} WHERE id=:id", dict(d, id=ds_id))
+        con.execute("UPDATE dataset SET colectica_url = (SELECT o.colectica_url FROM dataset o WHERE o.project = "
+                    "dataset.project AND o.round = dataset.round AND o.wave = dataset.wave AND o.country = "
+                    "dataset.country AND o.colectica_url IS NOT NULL ORDER BY o.is_latest DESC, o.id DESC LIMIT 1) "
+                    "WHERE colectica_url IS NULL")
 
 
 def mark_downloaded(con, download_id, rel_path, kept):
@@ -158,7 +177,7 @@ def select(con, project=None, round=None, wave=None, country=None, ids=None,
         where.append("f.sha256 IS NOT NULL")  # a checksum-pinned link from the API
         where.append("COALESCE(f.can_download, 1) = 1")  # unknown (synced by 0.3.0): tried, the API decides
     sql = ("SELECT d.*, f.download_id, f.label, f.size_mb, f.url, f.sha256, f.can_download, f.local_path, f.fetched, "
-           "c.citation, "  # NULL until cite has read the page, or if the page has none
+           "COALESCE(c.citation, d.generated_citation) AS citation, "  # NULL until cite has run
            "(SELECT COUNT(*) FROM file WHERE dataset_id = d.id) AS n_files "
            "FROM dataset d LEFT JOIN file f ON f.dataset_id = d.id "
            "LEFT JOIN citation c ON c.round = d.round AND c.wave = d.wave AND c.country = d.country "

@@ -325,11 +325,16 @@ class ggpClient:
 
     @_logged
     async def cite(self, *, project=None, round=None, wave=None, country=None, ids=None, all_versions=False):
-        """Read the citations on the GGP citation guidelines page into the catalogue. Returns the rows of the
-        downloaded datasets you choose (default: self.rows; filters as in download), one per dataset release, with
-        its text in r["citation"]: None if the page has no citation for that release.
+        """Read the citations and the links to the studies on Colectica into the catalogue, for all datasets. Returns
+        the rows of the downloaded datasets you choose (default: self.rows; filters as in download), one per dataset
+        release, with r["citation"] and r["colectica_url"] (None if the GGP links none).
 
-        If the page cannot be read, the citations read earlier are used, with a warning."""
+        The citation is the one on the GGP citation guidelines page, with the DOI of DataCite if it has none. If the
+        page has none, it is made from DataCite and the dataset's own page (see citations.generate) and is in
+        r["generated_citation"] too. The first time this reads the page of every dataset, which takes a minute; after
+        that only those of new releases (force=True: all).
+
+        If the guidelines page cannot be read, what was read earlier is used, with a warning."""
         try:
             found, skipped = citations.parse_page((await self._get(citations.PAGE_URL)).text)
             if not found:
@@ -341,10 +346,39 @@ class ggpClient:
         else:
             for text, why in skipped.items():
                 log.warning("cite: left out: %s: %s", why, text)
-            db.save_citations(self.con, found)
+            await self._link_studies(found)
         rows = self._rows(None, dict(project=project, round=round, wave=wave, country=country, ids=ids,
                                      all_versions=all_versions))
         return list({r["slug"]: r for r in rows if r["local_path"]}.values())
+
+    async def _link_studies(self, found):
+        """Store the page's citations (found) and the study of every dataset, and generate the citations missing."""
+        try:
+            datacite = citations.parse_datacite((await self._get(citations.DATACITE_URL)).json())
+        except (RuntimeError, httpx.HTTPError, ValueError, KeyError) as e:
+            log.warning("cite: no DOIs added, DataCite cannot be read: %s", e)
+            datacite = {}
+        db.save_citations(self.con, citations.add_dois(found, datacite))
+        studies = {}
+
+        async def one(r):
+            try:
+                study = citations.parse_dataset((await self._get(f"/dataset/{r['slug']}/")).text)
+                if not study:
+                    raise RuntimeError("no dataset on the page")
+                studies[r["id"]] = study
+            except (RuntimeError, httpx.HTTPError) as e:
+                log.warning("cite: no study information for %s: %s", r["slug"], e)
+
+        todo = [r for r in self.con.execute("SELECT * FROM dataset ORDER BY id") if self.force or not r["title"]]
+        log.info("cite: reading the pages of %d datasets", len(todo))
+        await asyncio.gather(*(one(r) for r in todo))
+        db.save_studies(self.con, studies)
+        with self.con:
+            for r in self.con.execute("SELECT * FROM dataset").fetchall():
+                known = (r["round"], r["wave"], r["country"], r["version"]) in found
+                self.con.execute("UPDATE dataset SET generated_citation=? WHERE id=?",
+                                 (None if known else citations.generate(r, datacite), r["id"]))
 
     async def _download(self, r, part, stem):
         """Stream the file of row r to `part` and check its SHA-256; returns (file name, bytes).

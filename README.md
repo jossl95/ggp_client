@@ -110,8 +110,19 @@ The GGP asks you to cite every dataset you use, by country, wave and version. `g
 `await p.cite()`) reads the citations on the
 [citation guidelines page](https://www.ggp-i.org/data/citation-guidelines/) and shows the one of each dataset you
 downloaded; it takes the usual filters. They are kept in the catalogue, so every row has its `r["citation"]`. The page
-lists GGS-II only, and not every release: the others are shown as having no citation. The page also has the
-acknowledgement and funding texts to add to a publication.
+lists GGS-II only, and not every release. The page also has the acknowledgement and funding texts to add to a
+publication.
+
+- A citation without a DOI gets the one registered on [DataCite](https://datacite.org), if there is one.
+- A release that is not on the page gets a citation in the same format, made from DataCite and the study description on
+  the dataset's own GGP page. It is marked as generated and is in `r["generated_citation"]` too. Without a DOI neither
+  page names authors or a year, so the programme is the author and the year is "n.d.": look the study team up on
+  Colectica before you publish.
+- `r["colectica_url"]` is the study on the [Colectica portal](https://ggp.colectica.org), for every dataset, downloaded
+  or not. The GGP links no study for FFS, the pilots and a few others.
+
+The first run reads the page of every dataset and takes a minute; later runs read those of new releases only (`--force`:
+all).
 
 ## Reading data: polars or pandas, async
 

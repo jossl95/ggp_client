@@ -56,8 +56,9 @@ def main(argv=None):
         c.add_argument("--concurrency", type=positive, default=4)
         c.add_argument("--force", action="store_true", help="redo and overwrite files that already exist")
 
-    filters.add_arguments(sub.add_parser("cite", help="show how to cite the downloaded datasets (from the GGP citation "
-                                                      "guidelines page)"))
+    c = sub.add_parser("cite", help="show how to cite the downloaded datasets, and their studies on Colectica")
+    filters.add_arguments(c)
+    c.add_argument("--force", action="store_true", help="read the page of every dataset again, not only of new ones")
 
     c = sub.add_parser("convert", help="convert one FFS dataset (.SPS and its .DAT) to sav, dta or csv, with labels")
     c.add_argument("sps", help="the .SPS file; the .DAT of the same name (or the only .DAT next to it) is read")
@@ -106,7 +107,7 @@ def main(argv=None):
 
     if a.cmd == "cite":
         async def cite():
-            async with ggpClient(data, auto_sync=False) as p:
+            async with ggpClient(data, force=a.force, auto_sync=False) as p:
                 return await p.cite(**filters.from_args(a))  # no filters: everything downloaded
         try:
             rows = asyncio.run(cite())
@@ -115,7 +116,9 @@ def main(argv=None):
         except (RuntimeError, httpx.HTTPError) as e:
             sys.exit(f"cite failed: {e}")
         for r in rows:
-            print(f"{r['local_path']}\n    {r['citation'] or 'no citation on the GGP page for this release'}")
+            print(f"{r['local_path']}\n    {r['citation'] or 'no citation: its GGP page could not be read'}"
+                  + ("\n    (generated: the GGP page has no citation for this release)" if r["generated_citation"] else "")
+                  + f"\n    study: {r['colectica_url'] or 'no link to Colectica on its GGP page'}")
         print(f"{len(rows)} downloaded datasets", file=sys.stderr)
         return
 

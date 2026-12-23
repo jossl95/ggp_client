@@ -11,7 +11,7 @@ title: "Reference"
 | `ggp-client download` | download, verify and unpack (`--ext`, `--metadata`, `--force`, `--concurrency`); needs `GGP_API_KEY` |
 | `ggp-client preprocess` | data files to parquet + meta.json (`--force`, `--concurrency`) |
 | `ggp-client consolidate` | one dataset per round and wave (`--force`) |
-| `ggp-client cite` | show how to cite each downloaded dataset, from the [GGP citation guidelines](https://www.ggp-i.org/data/citation-guidelines/) |
+| `ggp-client cite` | show how to cite each downloaded dataset, from the [GGP citation guidelines](https://www.ggp-i.org/data/citation-guidelines/) or generated, and its study on Colectica (`--force`: read every dataset page again) |
 | `ggp-client convert X.SPS` | convert one FFS dataset to sav, dta or csv (`--ext`, `--force`) |
 
 All but `sync` and `convert` take the [filters](getting-started.qmd#filters). `--data-dir` (default `data`)
@@ -39,7 +39,7 @@ become the client's choice; a step without filters works on the last choice. `p.
 | `await p.download(rows=None, root=None, ext=None, metadata=False, *, filters, all=False)` | download the chosen files your key may download, each checked against its SHA-256; without filters the last choice, `all=True` every file |
 | `await p.preprocess(rows=None, *, filters)` | to parquet + meta.json, in worker processes |
 | `await p.consolidate(rows=None, *, filters)` | stack per round and wave, with harmonized labels |
-| `await p.cite(*, filters)` | read the citations on the GGP page into the catalogue; returns the downloaded datasets, with `r["citation"]` (`None`: not on the page) |
+| `await p.cite(*, filters)` | read the citations and the Colectica links into the catalogue; returns the downloaded datasets, with `r["citation"]`, `r["generated_citation"]` (`None`: the citation is the GGP's) and `r["colectica_url"]` |
 | `p.select(filters)` | the rows filters select that your key may download, without choosing them |
 | `p.blocked(filters)` | the rows filters (or the last choice) select that your key may not download |
 
@@ -50,7 +50,7 @@ become the client's choice; a step without filters works on the last choice. `p.
 | `ggp_client.read` | `read(path)`, `scan(path)` (LazyFrame), `read_async(path)`, `read_all_async(paths)`, `meta(path)`: dta, sav, csv, parquet and FFS `.sps` into polars |
 | `ggp_client.processing` | `preprocess` / `preprocess_async` (to parquet), FFS: `read_ffs`, `convert`, `write` |
 | `ggp_client.labels` | `meta(path)` (a parquet's meta.json, or a dta/sav's labels), `label(df, meta)` (codes to labels), `variable_labels(df, meta)` |
-| `ggp_client.citations` | `parse_page(html)`: the citations on the page, by round, wave, country and version |
+| `ggp_client.citations` | `parse_page(html)`: the citations on the GGP page; `parse_datacite`, `parse_dataset(html)`: DOIs and study descriptions; `generate(row, datacite)` |
 | `ggp_client.consolidate` | `consolidate` / `consolidate_async`, `merged_meta` (harmonized labels), `to_stata` / `to_stata_async` |
 
 Every module has a plain and an async version; the client uses the async ones. Scripts that call the async
