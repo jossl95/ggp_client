@@ -19,3 +19,6 @@
   main h1, main :not(pre) > code, .nav-page-text { overflow-wrap: anywhere; }
   main :not(pre) > code { white-space: pre-wrap; }
 }
+
+/* the text of previous and next: smaller than the theme (.875em, and 1em on a phone) */
+.page-navigation .nav-page .nav-page-text { font-size: .7em; }
