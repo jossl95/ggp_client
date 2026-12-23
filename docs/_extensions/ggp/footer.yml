@@ -1,0 +1,47 @@
+# The footer for all official GGP websites. In _quarto.yml: metadata-files: [_extensions/ggp/footer.yml]
+# Contact details and funding text are those of www.ggp-i.org.
+website:
+  page-footer:
+    center: |
+      ::::: {.ggp-footer}
+      :::: {.ggp-footer-about}
+      [![](/_extensions/ggp/assets/ggp-logo-light.svg){fig-alt="Generations and Gender Programme"}](https://www.ggp-i.org/)
+
+      **An official website of the Generations and Gender Programme**
+
+      An international research infrastructure on population and family dynamics.
+      ::::
+
+      :::: {}
+      **Data**
+
+      - [Access the data](https://www.ggp-i.org/data/)
+      - [Documentation](https://ggp.colectica.org/)
+      - [User guide](https://ggp-userguide.netlify.app/)
+      - [Teaching dataset](https://www.ggp-i.org/data/ggs-teaching-dataset/)
+      ::::
+
+      :::: {}
+      **Programme**
+
+      - [About GGP](https://www.ggp-i.org/about/about-ggp/)
+      - [Research and impact](https://www.ggp-i.org/research-and-impact/)
+      - [Get involved](https://www.ggp-i.org/engage/get-involved/)
+      - [News](https://www.ggp-i.org/news/)
+      ::::
+
+      :::: {}
+      **Contact**
+
+      - GGP Central Coordination Team
+      - P.O. Box 11650, 2502 AR The Hague, The Netherlands
+      - [ggp\@nidi.nl](mailto:ggp@nidi.nl)
+      - [LinkedIn](https://www.linkedin.com/company/generations-gender-programme/)
+      ::::
+
+      :::: {.ggp-footer-funding}
+      ![](/_extensions/ggp/assets/eu-cofunded-light.svg){fig-alt="Co-funded by the European Union"}
+
+      The GGP receives funding from the European Union's Horizon Europe programme for the project GGP-ACE (Grant Agreement No. 101288022), and received funding for the project GGP-5D (Grant Agreement No. 101079357).
+      ::::
+      :::::

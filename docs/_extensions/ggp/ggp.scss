@@ -38,7 +38,7 @@ $dark: #111827;
 $body-bg: $ggp-page;
 $body-color: $ggp-text;
 $link-color: $ggp-accent;
-// White header and footer, dark links that turn teal, as on the site
+// White header (and plain footers), dark links that turn teal, as on the site
 $navbar-bg: $ggp-page;
 $navbar-fg: $ggp-title;
 $navbar-hl: $ggp-accent;
@@ -102,3 +102,19 @@ blockquote { border-left: 4px solid $ggp-brand-light; color: $ggp-accent; font-s
 .nav-footer { border-top: 1px solid $ggp-border-strong; font-size: 1rem; }
 .nav-footer a { color: $ggp-accent; text-decoration: none; &:hover { text-decoration: underline; } }
 .nav-footer img { height: 32px; vertical-align: middle; }
+
+// The shared GGP footer (footer.yml): deep teal in light and dark mode, so it needs only the light logos
+.nav-footer:has(.ggp-footer) { display: block; padding: 3rem 1.5rem 2rem; border-top: 0; background: $ggp-brand-dark; color: #FFFFFF; text-align: left;
+  .nav-footer-left, .nav-footer-right { display: none; }
+  .nav-footer-center { text-align: left; min-height: 0; padding: 0; }
+  a { color: #FFFFFF; } }
+.ggp-footer { display: grid; grid-template-columns: 2fr 1fr 1fr 1.5fr; gap: 2.5rem; max-width: 1200px; margin: 0 auto; font-size: .9375rem;
+  p { margin: 0 0 .75rem; }
+  ul { display: block; list-style: none; margin: 0; padding: 0; }
+  li { margin-bottom: .5rem; }
+  strong { font-weight: 600; }
+  @media (max-width: 991.98px) { grid-template-columns: 1fr 1fr; .ggp-footer-about { grid-column: 1 / -1; } }
+  @media (max-width: 575.98px) { grid-template-columns: 1fr; gap: 1.75rem; } }
+.ggp-footer-about { max-width: 24rem; img { height: 56px; } strong { font-size: 1.125rem; line-height: 1.4; } }
+.ggp-footer-funding { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 1rem 2rem; border-top: 1px solid rgba(255, 255, 255, .25); padding-top: 1.5rem; font-size: .8125rem;
+  p { margin: 0; } p:last-child { flex: 1 1 20rem; } }

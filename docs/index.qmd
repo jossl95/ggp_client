@@ -25,6 +25,8 @@ ggp-client preprocess  --project ggs --round 2
 ggp-client consolidate --project ggs --round 2   # data/download/consolidated/ggs-ii_w1.parquet, ...
 ```
 
+The data stays subject to the GGP terms of use.
+
 ## Why
 
 The portal ships every country as a separate archive, in several formats and with labels that differ between

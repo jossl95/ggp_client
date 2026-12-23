@@ -48,8 +48,8 @@ website:
     - id: functions
       contents:
         - auto: "reference/*.qmd"  # in the order of the reference page
-  page-footer:
-    center: "ggp-client is not affiliated with the Generations and Gender Programme. The data stays subject to the GGP terms of use."
+
+metadata-files: [_extensions/ggp/footer.yml]   # the GGP footer
 
 format:
   ggp-html:
