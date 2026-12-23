@@ -1,11 +1,9 @@
 ---
 title: "Citations and acknowledgements"
-page-layout: full
-toc: false  # the table needs the width
 ---
 
 The GGP asks you to do two things in every publication that uses its data: cite each dataset, and acknowledge the GGP and
-the funders. This page has the texts for both, and a [table of all citations](#all-citations). The GGP's own
+the funders. This page has the texts for both, and a [list of all citations](#all-citations). The GGP's own
 [citation guidelines](https://www.ggp-i.org/data/citation-guidelines/) are the authority; check them before you publish.
 
 ## Cite the data
@@ -51,13 +49,12 @@ The GGP lists no funders for other countries, for later waves or for GGS-I and F
 
 ## All citations {#all-citations}
 
-The column **By** says who wrote the citation:
+Sorted by country, wave and version. Each citation comes from one of two sources:
 
-- **GGP**: the citation on the GGP's page, with the DOI from [DataCite](https://datacite.org) where the page has none yet.
-- **generated**: the GGP's page has no citation for this release. This one follows the same format, but the GGP has not
-  approved it. Its authors and year are not known here, so the programme is the author and the year is "n.d.". Look up the
-  study team, on Colectica if there is a link, before you publish.
+- **The GGP**: the citation on the GGP's page, with the DOI from [DataCite](https://datacite.org) where the page has none
+  yet.
+- **Generated**, and marked so: the GGP's page has no citation for this release. This one follows the same format, but the
+  GGP has not approved it. Its authors and year are not known here, so the programme is the author and the year is "n.d.".
+  Look up the study team, on Colectica if there is a link, before you publish.
 
-::: {.all-citations}
 {{< include _citations.md >}}
-:::
