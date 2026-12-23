@@ -15,8 +15,8 @@ data/download/processed/.../<file>.parquet    + <file>.meta.json
 data/download/consolidated/<series>_<wave>.parquet  + .meta.json  (+ .dta)
 ```
 
-- Only the Python package writes the catalogue's extra table `citation` (`round`, `wave`, `country`, `version`,
-  `citation`); the shared tables are unchanged.
+- The catalogue's table `citation` (`round`, `wave`, `country`, `version`, `citation`): the citations on the GGP citation
+  guidelines page, replaced as a whole each time it is read. The country is the page's heading, else the DOI's.
 - Provenance columns: `ggp_project`, `ggp_round`, `ggp_series`, `ggp_wave`, `ggp_country`, `ggp_version`, `ggp_file`.
 - `meta.json`: `file_label`, `column_labels`, `value_labels` (codes as text; Stata's extended missing values `.a` are
   `"a"`), `missing_ranges`, `original_types`. Consolidated: `column_labels`, `value_labels`, `original_labels`.
