@@ -46,5 +46,6 @@ keeps everything it did in a log.
 - [Using ggp-client from Stata](stata.qmd): download and consolidate from a do-file, then `use` the result.
 - [Variable and value labels](labels.qmd): putting labels on the data, the `meta.json` files, and how labels are harmonized.
 - [Reading the Family and Fertility Surveys (FFS)](ffs.qmd): fixed-width data with SPSS syntax, in SPSS, R and Python.
+- [Citations and acknowledgements](citations.qmd): how to cite the data, with a table of all citations.
 - [Reference](reference.qmd): commands, Python API and the data folder.
 - [How the Python and R packages stay in step](contract.qmd): what both packages guarantee.

@@ -10,3 +10,7 @@
 
 /* the package version beside the title, as pkgdown shows it */
 .navbar-nav.me-auto > .nav-item:first-child > .nav-link { opacity: .6; font-size: .85em; padding-left: 0; }
+
+/* the wide table on the citations page scrolls on a small screen */
+.all-citations { overflow-x: auto; }
+.all-citations table { min-width: 56rem; }

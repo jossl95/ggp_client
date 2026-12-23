@@ -1,0 +1,63 @@
+---
+title: "Citations and acknowledgements"
+page-layout: full
+toc: false  # the table needs the width
+---
+
+The GGP asks you to do two things in every publication that uses its data: cite each dataset, and acknowledge the GGP and
+the funders. This page has the texts for both, and a [table of all citations](#all-citations). The GGP's own
+[citation guidelines](https://www.ggp-i.org/data/citation-guidelines/) are the authority; check them before you publish.
+
+## Cite the data
+
+- **Cite each dataset you use**, by country, wave and version, with its DOI if it has one. The version is in the file name
+  and in the column `ggp_version`.
+- **Many datasets?** If the journal limits references, put the citations in a supplementary table and refer to it: "We use
+  GGS-II Wave 1 data from eight countries (see Table S1 for dataset citations)."
+
+ggp-client shows the citation of every dataset you downloaded, with its study on Colectica:
+
+```bash
+ggp-client cite
+ggp-client cite --project ggs --round 2 --country at nl
+```
+
+In Python, `await p.cite()` returns the same rows, with `r["citation"]`, `r["generated_citation"]` and
+`r["colectica_url"]`; see the [reference](reference.qmd).
+
+## Acknowledge the GGP and the funders
+
+Add this text once, with the line of each country you used. It is the GGP's text as of 23 December 2026:
+
+> This paper uses data from the Generations and Gender Programme ([www.ggp-i.org](https://www.ggp-i.org)). The Generations
+> and Gender Programme has received funding from the European Commission, its Consortium Board Members, and National Funding
+> Bodies, which are gratefully acknowledged. The collection of GGS-II wave 1 data is co-financed …
+
+| Country | … |
+|---|---------------|
+| Argentina | in Argentina by Buenos Aires City Government – Finance Ministry through a loan from the Inter-American Development Bank. |
+| Austria | in Austria by Federal Chancellery of Austria (Grant Number: GZ 2021-0.522.605) and Federal Ministry of Education, Science and Research (Grant Number: GZ 2020-0.759.579). |
+| Czech Republic | in Czech Republic by Technology Agency of the Czech Republic under the ETA Programme (project no. TL03000338). |
+| Denmark | in Denmark by ROCKWOOL Foundation. |
+| Estonia | in Estonia by Tallinna Ülikool/ Tallinn University. |
+| Finland | in Finland by Svenska Kulturfonden, Alli Paasikiven Säätiö, Väestöliitto ry. |
+| Germany | in Germany by German Federal Ministry of Education and Research (Grant Number 01UW2001A, 01UW2001B, 01UW2001C). |
+| Norway | in Norway by Ministry of Children and Families, Ministry of Labour and Social Affairs, Norwegian Research Council (Project number 300870). |
+| Poland | in Poland by the Ministry of Science and Higher Education, contract number 2023/WK/10. |
+| Sweden | in Sweden by Riksbankens jubileumsfond (In19-0584). |
+| United Kingdom | in United Kingdom by Economic and Social Research Council (ESRC), Grant Number ES/V012770/1. |
+
+The GGP lists no funders for other countries, for later waves or for GGS-I and FFS. For those, leave out the last sentence.
+
+## All citations {#all-citations}
+
+The column **By** says who wrote the citation:
+
+- **GGP**: the citation on the GGP's page, with the DOI from [DataCite](https://datacite.org) where the page has none yet.
+- **generated**: the GGP's page has no citation for this release. This one follows the same format, but the GGP has not
+  approved it. Its authors and year are not known here, so the programme is the author and the year is "n.d.". Look up the
+  study team, on Colectica if there is a link, before you publish.
+
+::: {.all-citations}
+{{< include _citations.md >}}
+:::

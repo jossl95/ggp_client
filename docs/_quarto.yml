@@ -17,6 +17,8 @@ website:
       - text: "0.5.0"  # the package version: keep in step (the docs workflow checks)
       - getting-started.qmd
       - reference.qmd
+      - text: Citations
+        href: citations.qmd
       - text: Articles
         menu:
         - ggs-ii.qmd
