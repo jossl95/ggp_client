@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- `ggp-client cite` and `ggpClient.cite()` read the citations on the GGP citation guidelines page and link them to the
+  downloaded datasets by country, wave and version. They are stored in the new `citation` table of the catalogue.
+
 ## 0.5.0
 
 - A successful sync now transactionally mirrors the usable API response. Removed catalogue entries are pruned, while

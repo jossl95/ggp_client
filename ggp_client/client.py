@@ -14,7 +14,7 @@ from pathlib import Path
 
 import httpx
 
-from . import consolidate, db, extract, parse, processing
+from . import citations, consolidate, db, extract, parse, processing
 
 logging.getLogger("httpx").setLevel(logging.WARNING)  # its INFO lines print every request URL
 log = logging.getLogger("ggp_client")  # never log api_key: it works as a password
@@ -188,12 +188,15 @@ class ggpClient:
                 log.removeHandler(self._log_file)
                 self._log_file.close()
 
-    async def _json(self, url):
+    async def _get(self, url):
+        req = self.client.build_request("GET", url)
+        if not url.startswith("/api/"):  # a page of the website: the key goes to the API only
+            req.headers.pop("Authorization", None)
         for attempt in range(1, RETRIES + 1):
             wait = RETRY_WAIT * 2 ** (attempt - 1)
             try:
                 async with self.sem:
-                    r = await self.client.get(url)
+                    r = await self.client.send(req)
             except httpx.TransportError as e:
                 problem = type(e).__name__
             else:
@@ -202,7 +205,7 @@ class ggpClient:
                 if r.status_code < 500 and r.status_code != 429:
                     if r.is_error:
                         raise RuntimeError(f"{url}: HTTP {r.status_code}: {_detail(r)}")
-                    return r.json()
+                    return r
                 problem, wait = f"HTTP {r.status_code}", _wait(r, attempt)
             log.warning("%s: %s, attempt %d of %d", url, problem, attempt, RETRIES)
             if attempt < RETRIES:
@@ -216,7 +219,7 @@ class ggpClient:
         Without an API key the public catalogue is listed; with one, also what only your key may see.
         dump: a folder to save the API's answer in (files.json), for debugging.
         """
-        entries = await self._json(parse.FILES_URL)
+        entries = (await self._get(parse.FILES_URL)).json()
         if dump:
             Path(dump).mkdir(parents=True, exist_ok=True)
             (Path(dump) / "files.json").write_text(json.dumps(entries, indent=1), encoding="utf-8")
@@ -319,6 +322,29 @@ class ggpClient:
         rows = self._rows(rows, dict(project=project, round=round, wave=wave, country=country, ids=ids,
                                      all_versions=all_versions))
         return await consolidate.consolidate_async(rows, self.downloads, self.processed, self.consolidated, self.force)
+
+    @_logged
+    async def cite(self, *, project=None, round=None, wave=None, country=None, ids=None, all_versions=False):
+        """Read the citations on the GGP citation guidelines page into the catalogue. Returns the rows of the
+        downloaded datasets you choose (default: self.rows; filters as in download), one per dataset release, with
+        its text in r["citation"]: None if the page has no citation for that release.
+
+        If the page cannot be read, the citations read earlier are used, with a warning."""
+        try:
+            found, skipped = citations.parse_page((await self._get(citations.PAGE_URL)).text)
+            if not found:
+                raise RuntimeError(f"no citations found on {parse.BASE}{citations.PAGE_URL}")
+        except (RuntimeError, httpx.HTTPError) as e:
+            if not self.con.execute("SELECT 1 FROM citation").fetchone():
+                raise
+            log.warning("cite: using the citations read earlier: %s", e)
+        else:
+            for text, why in skipped.items():
+                log.warning("cite: left out: %s: %s", why, text)
+            db.save_citations(self.con, found)
+        rows = self._rows(None, dict(project=project, round=round, wave=wave, country=country, ids=ids,
+                                     all_versions=all_versions))
+        return list({r["slug"]: r for r in rows if r["local_path"]}.values())
 
     async def _download(self, r, part, stem):
         """Stream the file of row r to `part` and check its SHA-256; returns (file name, bytes).

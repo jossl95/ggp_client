@@ -104,6 +104,15 @@ The consolidated labels are harmonized over the countries, each country voting o
 - codes are never changed;
 - `original_labels` lists, for every value countries label differently, each wording and the files that use it.
 
+## Citations
+
+The GGP asks you to cite every dataset you use, by country, wave and version. `ggp-client cite` (or
+`await p.cite()`) reads the citations on the
+[citation guidelines page](https://www.ggp-i.org/data/citation-guidelines/) and shows the one of each dataset you
+downloaded; it takes the usual filters. They are kept in the catalogue, so every row has its `r["citation"]`. The page
+lists GGS-II only, and not every release: the others are shown as having no citation. The page also has the
+acknowledgement and funding texts to add to a publication.
+
 ## Reading data: polars or pandas, async
 
 - `read("file.dta")` (also `.sav`, `.csv`, `.parquet` and an FFS `.sps` with its `.dat`) returns a polars DataFrame
@@ -130,7 +139,7 @@ df = read("data/download/consolidated/ggs-ii_w1.parquet")
   listed as `ggs2-at-wave1-v1-0` and selected with `--all-versions`. `catalogue.sqlite` keeps each file's download
   link and `sha256`: save them with your analysis to document exactly which bytes you used.
 - **Filters** (`--project`, `--round`, `--wave`, `--country`, `--ids`, `--all-versions`) work for `list`,
-  `download`, `preprocess` and `consolidate`. Run `list` first as a dry run.
+  `download`, `preprocess`, `consolidate` and `cite`. Run `list` first as a dry run.
 
 ## Good to know
 

@@ -25,6 +25,11 @@ CREATE TABLE IF NOT EXISTS file (
   fetched TEXT,                             -- what was kept so far: datafile types plus "meta"
   downloaded_at TEXT
 );
+CREATE TABLE IF NOT EXISTS citation (       -- by release, not dataset id: a slug moves on to the next version
+  round INTEGER NOT NULL, wave TEXT NOT NULL, country TEXT NOT NULL, version TEXT NOT NULL,
+  citation TEXT NOT NULL,
+  PRIMARY KEY (round, wave, country, version)
+);
 """
 
 
@@ -83,6 +88,13 @@ def prune(con, slugs):
     con.execute(f"DELETE FROM file WHERE dataset_id IN "
                 f"(SELECT id FROM dataset WHERE slug NOT IN ({marks}))", slugs)
     con.execute(f"DELETE FROM dataset WHERE slug NOT IN ({marks})", slugs)
+
+
+def save_citations(con, found):
+    """Replace the stored citations by found (see citations.parse_page)."""
+    with con:
+        con.execute("DELETE FROM citation")
+        con.executemany("INSERT INTO citation VALUES(?,?,?,?,?)", [(*k, text) for k, text in found.items()])
 
 
 def mark_downloaded(con, download_id, rel_path, kept):
@@ -146,8 +158,11 @@ def select(con, project=None, round=None, wave=None, country=None, ids=None,
         where.append("f.sha256 IS NOT NULL")  # a checksum-pinned link from the API
         where.append("COALESCE(f.can_download, 1) = 1")  # unknown (synced by 0.3.0): tried, the API decides
     sql = ("SELECT d.*, f.download_id, f.label, f.size_mb, f.url, f.sha256, f.can_download, f.local_path, f.fetched, "
+           "c.citation, "  # NULL until cite has read the page, or if the page has none
            "(SELECT COUNT(*) FROM file WHERE dataset_id = d.id) AS n_files "
-           "FROM dataset d LEFT JOIN file f ON f.dataset_id = d.id")
+           "FROM dataset d LEFT JOIN file f ON f.dataset_id = d.id "
+           "LEFT JOIN citation c ON c.round = d.round AND c.wave = d.wave AND c.country = d.country "
+           "AND c.version = d.version")
     if where:
         sql += " WHERE " + " AND ".join(where)
     return con.execute(sql + " ORDER BY d.id, f.download_id", args).fetchall()

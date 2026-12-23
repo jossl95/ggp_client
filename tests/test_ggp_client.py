@@ -13,7 +13,7 @@ import httpx
 import py7zr
 import pytest
 
-from ggp_client import client, consolidate, db, extract, parse, processing, read
+from ggp_client import citations, client, consolidate, db, extract, parse, processing, read
 from ggp_client.client import ApiKeyError, ggpClient
 
 KEY = "k3y-s3cr3t"  # the test's API key: must never appear in a log, a file or an error
@@ -651,3 +651,38 @@ def test_a_disk_error_while_downloading_is_tried_again(tmp_path, monkeypatch):
             return await p.download(country="at", ext="dta")
 
     assert asyncio.run(go())[:3:2] == (1, []) and len(opened) == 2  # done on the second try, no failures
+
+
+def test_cite_links_the_page_to_downloaded_releases(tmp_path):
+    def quote(version, tail=""):
+        return (f'<div data-cite-text="O&#x27;Hara, A., &amp; B. (2024). Harmonized Generations and Gender Survey - Round '
+                f'II, Wave 1 (2022) (Version {version}) [Data set]. GGP Data Archive.{tail}"></div>')
+    page = ("<h3><b>Austria</b></h3>" + quote("1.0") + quote("1.1", " https://doi.org/10.71560/ggs2.at.w1.v1.1")
+            + "<h3>Argentina (Buenos Aires)</h3>" + quote("1.2")
+            + "<h3>Newland</h3>" + quote("1.0", " https://doi.org/10.71560/ggs2.zz.w1.v1.0") + "<h3>Oldland</h3>" + quote("1.0"))
+    found, skipped = citations.parse_page(page)
+    assert list(found) == [(2, "w1", "AT", "1.0"), (2, "w1", "AT", "1.1"), (2, "w1", "AR", "1.2"), (2, "w1", "ZZ", "1.0")]
+    assert found[2, "w1", "AT", "1.0"].startswith("O'Hara, A., & B. (2024).")
+    assert list(skipped.values()) == ["unknown country 'Oldland'"]
+
+    answers = [httpx.Response(200, text=page), httpx.Response(200, text="<p>redesigned</p>")]
+
+    def web(req):
+        if req.url.path != citations.PAGE_URL:
+            return handler(req)
+        assert "authorization" not in req.headers  # the key goes to the API only
+        return answers.pop(0) if answers else httpx.Response(404)
+
+    async def run():
+        async with ggpClient(tmp_path, KEY, transport=httpx.MockTransport(web)) as p:
+            await p.download(country=["at", "us"], all_versions=True)
+            rows = {r["slug"]: r["citation"] for r in await p.cite()}
+            assert rows == {"ggs2-at-wave1": found[2, "w1", "AT", "1.1"], "ggs2-at-wave1-v1-0": found[2, "w1", "AT", "1.0"],
+                            "ffs-us-thefamilyandfertilitysurvey": None}
+            for _ in range(2):  # a page without citations, or no page: those read before stay
+                assert [r["citation"] for r in await p.cite(country="at")] == [found[2, "w1", "AT", "1.1"]]
+            assert await p.cite(country="nl") == []  # not downloaded
+            p.con.execute("DELETE FROM citation")
+            with pytest.raises(RuntimeError, match="404"):
+                await p.cite()
+    asyncio.run(run())

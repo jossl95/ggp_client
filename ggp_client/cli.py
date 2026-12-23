@@ -56,6 +56,9 @@ def main(argv=None):
         c.add_argument("--concurrency", type=positive, default=4)
         c.add_argument("--force", action="store_true", help="redo and overwrite files that already exist")
 
+    filters.add_arguments(sub.add_parser("cite", help="show how to cite the downloaded datasets (from the GGP citation "
+                                                      "guidelines page)"))
+
     c = sub.add_parser("convert", help="convert one FFS dataset (.SPS and its .DAT) to sav, dta or csv, with labels")
     c.add_argument("sps", help="the .SPS file; the .DAT of the same name (or the only .DAT next to it) is read")
     c.add_argument("--ext", nargs="+", default=["sav"], choices=processing.FORMATS)
@@ -99,6 +102,21 @@ def main(argv=None):
             show(db.select(db.connect(data / "catalogue.sqlite"), **filters.from_args(a)))
         except ValueError as e:
             sys.exit(str(e))
+        return
+
+    if a.cmd == "cite":
+        async def cite():
+            async with ggpClient(data, auto_sync=False) as p:
+                return await p.cite(**filters.from_args(a))  # no filters: everything downloaded
+        try:
+            rows = asyncio.run(cite())
+        except ValueError as e:
+            sys.exit(str(e))
+        except (RuntimeError, httpx.HTTPError) as e:
+            sys.exit(f"cite failed: {e}")
+        for r in rows:
+            print(f"{r['local_path']}\n    {r['citation'] or 'no citation on the GGP page for this release'}")
+        print(f"{len(rows)} downloaded datasets", file=sys.stderr)
         return
 
     if a.cmd in ("preprocess", "consolidate"):
