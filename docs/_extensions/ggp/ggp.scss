@@ -107,7 +107,9 @@ blockquote { border-left: 4px solid $ggp-brand-light; color: $ggp-accent; font-s
 .nav-footer:has(.ggp-footer) { display: block; padding: 3rem 1.5rem 2rem; border-top: 0; background: $ggp-brand-dark; color: #FFFFFF; text-align: left;
   .nav-footer-left, .nav-footer-right { display: none; }
   .nav-footer-center { text-align: left; min-height: 0; padding: 0; }
-  a { color: #FFFFFF; } }
+  a { color: #FFFFFF; }
+  .toc-actions { max-width: 1200px; margin: 1rem auto 0; ul { padding: 0; } }  // "View source", from repo-actions
+}
 .ggp-footer { display: grid; grid-template-columns: 2fr 1fr 1fr 1.5fr; gap: 2.5rem; max-width: 1200px; margin: 0 auto; font-size: .9375rem;
   p { margin: 0 0 .75rem; }
   ul { display: block; list-style: none; margin: 0; padding: 0; }
