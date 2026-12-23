@@ -21,4 +21,4 @@
 }
 
 /* the text of previous and next: smaller than the theme (.875em, and 1em on a phone) */
-.page-navigation .nav-page .nav-page-text { font-size: .7em; }
+.page-navigation .nav-page .nav-page-text { font-size: 13px; }
