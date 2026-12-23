@@ -1,0 +1,104 @@
+/* GGP theme for Quarto: the look of www.ggp-i.org (from its Tailwind v4 build, ggp-templates/reference/ggp-i.org.css).
+   Light by default; ggp-dark.scss, listed after this file, sets the role colours below for dark mode.
+   Self-contained: fonts and colours are set here, so `format: ggp-html` needs no _brand.yml. */
+
+/*-- scss:defaults --*/
+@import url("https://fonts.googleapis.com/css2?family=Fira+Sans:ital,wght@0,300;0,400;0,500;0,600;0,700;1,300;1,400;1,500&family=Dancing+Script&display=swap");
+
+// Site colours
+$ggp-brand: #007D81;
+$ggp-brand-light: #10A3A4;
+$ggp-brand-dark: #005F5A;   // teal-800: button hover
+$ggp-content: #000D0D;
+$ggp-brand-gray: #F9F9FB;
+
+// Roles: !default, so the dark layer (which comes later and is applied first) wins
+$ggp-page: #FFFFFF !default;
+$ggp-text: $ggp-content !default;
+$ggp-title: #111827 !default;        // gray-900
+$ggp-accent: $ggp-brand !default;    // headings, links, active navigation
+$ggp-muted: #374151 !default;        // gray-700: lead text, footer, secondary buttons
+$ggp-panel: #F9FAFB !default;        // gray-50
+$ggp-stripe: $ggp-brand-gray !default;
+$ggp-border: #E5E7EB !default;       // gray-200
+$ggp-border-strong: #D1D5DB !default; // gray-300
+$ggp-hover: #E5E7EB !default;        // secondary button hover
+$ggp-banner: linear-gradient(135deg, #F3F4F6, #F9FAFB 50%, #E5E7EB) !default;
+
+$font-family-sans-serif: "Fira Sans", system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+$line-height-base: 1.625;        // --leading-relaxed
+$headings-font-family: $font-family-sans-serif;
+$headings-font-weight: 500;
+$headings-color: $ggp-accent;
+$primary: $ggp-brand;
+$secondary: $ggp-brand-light;
+$light: $ggp-brand-gray;
+$dark: #111827;
+
+$body-bg: $ggp-page;
+$body-color: $ggp-text;
+$link-color: $ggp-accent;
+// White header and footer, dark links that turn teal, as on the site
+$navbar-bg: $ggp-page;
+$navbar-fg: $ggp-title;
+$navbar-hl: $ggp-accent;
+$footer-bg: $ggp-page;
+$footer-fg: $ggp-muted;
+
+$border-radius: .5rem;      // --radius-lg
+$border-radius-lg: .75rem;  // --radius-xl
+$table-border-color: $ggp-border;
+$callout-color-note: $ggp-brand;
+$callout-color-tip: $ggp-brand-light;
+$link-decoration: underline;
+
+/*-- scss:rules --*/
+body { color: $ggp-text; }
+
+// Page title: dark, semibold, tight; section headings: teal, medium
+.quarto-title h1.title, h1.title { color: $ggp-title; font-weight: 600; line-height: 1.08; letter-spacing: -.01em; }
+h2, h3, h4 { color: $ggp-accent; font-weight: 500; }
+h2 { font-size: 2.25rem; margin-top: 2.5rem; border-bottom: 0; padding-bottom: 0; }  // text-4xl, no rule
+h3 { font-size: 1.5rem; }                        // text-2xl
+.lead, .subtitle { color: $ggp-muted; font-weight: 300; }
+
+a { text-underline-offset: .15em; }
+a:hover { text-decoration: none; }
+
+// Header: a hairline under it, 18px links
+.navbar { border-bottom: 1px solid $ggp-border; }
+.navbar-brand img { max-height: 44px; }
+.navbar .nav-link { font-size: 1.125rem; }
+.navbar .navbar-title { color: $ggp-accent; font-weight: 600; }
+
+// Buttons: teal pill (primary), outlined grey and teal (secondary, tertiary)
+.btn { border-radius: 9999px; font-weight: 500; padding: .625rem 1.25rem; }
+.btn-primary { --bs-btn-bg: #{$ggp-brand}; --bs-btn-border-color: #{$ggp-brand}; --bs-btn-color: #FFFFFF;
+  --bs-btn-hover-bg: #{$ggp-brand-dark}; --bs-btn-hover-border-color: #{$ggp-brand-dark}; --bs-btn-hover-color: #FFFFFF; }
+.btn-secondary { --bs-btn-bg: transparent; --bs-btn-color: #{$ggp-muted}; --bs-btn-border-color: #{$ggp-border-strong};
+  --bs-btn-hover-bg: #{$ggp-hover}; --bs-btn-hover-color: #{$ggp-muted}; --bs-btn-hover-border-color: #{$ggp-border-strong};
+  border-radius: $border-radius; font-weight: 600; }
+.btn-tertiary { color: $ggp-accent; border: 1px solid $ggp-border-strong; border-radius: $border-radius; font-weight: 600;
+  &:hover { background: $ggp-stripe; color: $ggp-accent; } }
+
+// Panels and cards: rounded blocks (bg-gray-50, rounded-2xl)
+.panel, .card { background: $ggp-panel; color: $ggp-text; border: 0; border-radius: 30px; padding: 2.5rem; margin: 2rem 0; }
+.panel, .panel-brand { > :first-child { margin-top: 0; } > :last-child { margin-bottom: 0; } }
+.panel-brand { background: $ggp-brand; color: #FFFFFF; border-radius: 30px; padding: 2.5rem; margin: 2rem 0;
+  h2, h3, a { color: #FFFFFF; } }
+.quarto-title-banner { background: $ggp-banner; color: $ggp-title; }
+.panel-brand code { color: inherit; background: rgba(255, 255, 255, .15); }
+
+// Script accent, as the site's Dancing Script
+.script { font-family: "Dancing Script", cursive; color: $ggp-accent; font-size: 1.5em; }
+
+blockquote { border-left: 4px solid $ggp-brand-light; color: $ggp-accent; font-style: italic; font-weight: 600; }
+
+.table { --bs-table-color: #{$ggp-text}; --bs-table-bg: transparent; }
+.table > thead > tr > th { color: $ggp-title; font-weight: 600; border-bottom: 2px solid $ggp-brand; }
+.table > tbody > tr:nth-child(even) > * { background-color: $ggp-stripe; }
+
+// Footer: page-coloured, with a grey rule above it
+.nav-footer { border-top: 1px solid $ggp-border-strong; font-size: 1rem; }
+.nav-footer a { color: $ggp-accent; text-decoration: none; &:hover { text-decoration: underline; } }
+.nav-footer img { height: 32px; vertical-align: middle; }

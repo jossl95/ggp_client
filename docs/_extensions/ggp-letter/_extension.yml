@@ -1,0 +1,9 @@
+title: GGP Letter
+author: Generations and Gender Programme
+version: 1.0.0
+quarto-required: ">=1.6.0"
+contributes:
+  formats:
+    docx:   # used as `format: ggp-letter-docx`: GGP letterhead on page 1; the title is the subject line
+      reference-doc: ggp-letter-reference.docx
+      date-format: "D MMMM YYYY"

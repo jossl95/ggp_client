@@ -9,6 +9,10 @@ website:
   repo-url: https://github.com/jossl95/ggp_client
   repo-actions: [source, issue]
   navbar:
+    logo:
+      light: _extensions/ggp/assets/ggp-logo.svg
+      dark: _extensions/ggp/assets/ggp-logo-light.svg
+    logo-alt: "GGP logo"
     left:
       - text: "0.5.0"  # the package version: keep in step (the docs workflow checks)
       - getting-started.qmd
@@ -30,11 +34,7 @@ website:
     center: "ggp-client is not affiliated with the Generations and Gender Programme. The data stays subject to the GGP terms of use."
 
 format:
-  html:
-    theme:
-      light: cosmo
-      dark: darkly
-    toc: true
+  ggp-html:
     code-copy: true
     css: styles.css
     include-after-body: navbar.html

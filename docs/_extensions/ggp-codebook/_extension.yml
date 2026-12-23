@@ -1,0 +1,10 @@
+title: GGP Codebook
+author: Generations and Gender Programme
+version: 1.0.0
+quarto-required: ">=1.6.0"
+contributes:
+  formats:
+    docx:   # used as `format: ggp-codebook-docx`: the report with the codebook styles (Variable, Meta Label, ...)
+      reference-doc: ggp-codebook-reference.docx
+      date-format: "D MMMM YYYY"
+      filters: [ggp-docx.lua]

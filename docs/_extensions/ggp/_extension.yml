@@ -1,0 +1,17 @@
+title: GGP
+author: Generations and Gender Programme
+version: 1.0.0
+quarto-required: ">=1.6.0"
+contributes:
+  formats:
+    html:   # used as `format: ggp-html`
+      theme:
+        light: [ggp.scss]
+        dark: [ggp.scss, ggp-dark.scss]   # readers switch with the toggle in the header
+      toc: true
+    pptx:   # used as `format: ggp-pptx`: GGP slide layouts, colours and fonts
+      reference-doc: ggp-reference.pptx
+    docx:   # used as `format: ggp-docx`: a GGP report (teal cover, numbered headings)
+      reference-doc: ggp-report-reference.docx
+      date-format: "D MMMM YYYY"
+      filters: [ggp-docx.lua]
