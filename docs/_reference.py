@@ -48,6 +48,7 @@ class Renderer(MdRenderer):
     style = "ggp"
 
     def page(self, doc, path, docs):
+        order = list(docs).index(path) + 1  # for previous and next
         p, own = parts(doc), arguments(doc)
         names = [] if doc.obj.is_attribute else [x.name for x in self._fetch_method_parameters(doc.obj)]
         for k, text in arguments(docs[INHERIT]).items():
@@ -59,7 +60,8 @@ class Renderer(MdRenderer):
             raise SystemExit(f"{doc.name}: no {', '.join(missing)} in its docstring")
         file = Path(doc.obj.filepath).name
         usage = f"```python\n{doc.name}\n```" if doc.obj.is_attribute else self.signature(doc)
-        out = [yaml.safe_dump({"title": called(doc), "subtitle": summary(doc), "repo-actions": False}, sort_keys=False)
+        out = [yaml.safe_dump({"title": called(doc), "subtitle": summary(doc), "order": order,
+                               "repo-actions": False}, sort_keys=False)
                .join(["---\n", "---"]), f"Source: [`ggp_client/{file}`]({SOURCE}{file})", "## Usage", usage]
         if details := p["text"].partition("\n")[2].strip():
             out += ["## Details", details]
